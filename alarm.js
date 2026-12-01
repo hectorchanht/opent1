@@ -1,0 +1,206 @@
+/* OpenT1 Alarm core — renders alarm.json into the page.
+ * Rules (from the founding brief; test.js fails if any breaks):
+ *  - Only T1 / Faker. Nothing else is shown.
+ *  - Every item wears exactly one truth label: official / rumour / unverified.
+ *  - "official" is allowed only when the source is an official T1 or Riot host or account.
+ *    Anything else claiming official is dropped (rumour never wears official's clothes).
+ *  - Fixtures are never invented: a fixture without an official source is dropped,
+ *    and with no fixtures the section says "in preparation".
+ *  - Times are shown in the fan's own timezone.
+ * Plain script, no build, no dependencies. Exposes window.OpenT1Alarm and module.exports for tests.
+ */
+(function (root) {
+  'use strict';
+
+  var LABELS = {
+    official:   { en: 'Official',   zh: '官方',   cls: 'lbl-official' },
+    rumour:     { en: 'Rumour',     zh: '傳聞',   cls: 'lbl-rumour' },
+    unverified: { en: 'Unverified', zh: '未證實', cls: 'lbl-unverified' }
+  };
+
+  // Hosts whose posts count as official. Subdomains count too.
+  var OFFICIAL_HOSTS = ['t1.gg', 'lolesports.com', 'leagueoflegends.com', 'riotgames.com'];
+  // Official social accounts (host + first path segment, lower case).
+  var OFFICIAL_ACCOUNTS = ['x.com/t1lol', 'twitter.com/t1lol', 'x.com/faker', 'twitter.com/faker',
+    'x.com/lck', 'twitter.com/lck', 'x.com/lolesports', 'twitter.com/lolesports',
+    'youtube.com/@t1lol', 'instagram.com/t1lol', 'instagram.com/faker'];
+
+  var TOPICS = ['t1', 'faker'];
+
+  function parseUrl(u) {
+    if (typeof u !== 'string') return null;
+    var m = /^https:\/\/([a-z0-9.-]+)(\/[^?#]*)?(?:[?#].*)?$/i.exec(u);
+    if (!m) return null;
+    return { host: m[1].toLowerCase().replace(/^www\./, ''), path: (m[2] || '/').toLowerCase() };
+  }
+
+  function isOfficialSource(u) {
+    var p = parseUrl(u);
+    if (!p) return false;
+    for (var i = 0; i < OFFICIAL_HOSTS.length; i++) {
+      var h = OFFICIAL_HOSTS[i];
+      if (p.host === h || p.host.slice(-(h.length + 1)) === '.' + h) return true;
+    }
+    var seg = p.path.split('/')[1] || '';
+    return OFFICIAL_ACCOUNTS.indexOf(p.host + '/' + seg) !== -1;
+  }
+
+  function validDate(s) {
+    return typeof s === 'string' &&
+      /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:\d{2}))?$/.test(s) &&
+      !isNaN(Date.parse(s));
+  }
+
+  // Problems with one feed item; empty list = item may be shown.
+  function itemProblems(item) {
+    var p = [];
+    if (!item || typeof item !== 'object') return ['not an object'];
+    if (TOPICS.indexOf(item.topic) === -1) p.push('topic must be t1 or faker');
+    if (!LABELS.hasOwnProperty(item.label)) p.push('label must be official, rumour or unverified');
+    if (!validDate(item.date)) p.push('date must be ISO 8601');
+    if (!item.title || typeof item.title.en !== 'string' || typeof item.title.zh !== 'string' ||
+        !item.title.en || !item.title.zh) p.push('title needs en and zh');
+    if (!parseUrl(item.source)) p.push('source must be an https URL');
+    if (item.label === 'official' && !isOfficialSource(item.source)) p.push('official label needs an official source');
+    return p;
+  }
+
+  function fixtureProblems(f) {
+    var p = [];
+    if (!f || typeof f !== 'object') return ['not an object'];
+    if (!validDate(f.start) || !/T.*(Z|[+-]\d{2}:\d{2})$/.test(f.start)) p.push('start must be an ISO time with a zone');
+    if (!f.opponent || typeof f.opponent !== 'string') p.push('opponent required');
+    if (!f.event || typeof f.event !== 'string') p.push('event required');
+    if (!isOfficialSource(f.source)) p.push('fixture needs an official source');
+    if (f.result != null && !/^\d+-\d+$/.test(String(f.result))) p.push('result must look like 2-1');
+    return p;
+  }
+
+  // Format an absolute time in a given IANA timezone (default: the viewer's own).
+  function formatLocal(iso, lang, tz) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    var opts = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+      hour12: false, timeZoneName: 'short' };
+    if (tz) opts.timeZone = tz;
+    try { return new Intl.DateTimeFormat(lang === 'zh' ? 'zh-Hant' : 'en-GB', opts).format(d); }
+    catch (e) { return d.toISOString(); }
+  }
+
+  function viewerZone() {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; }
+  }
+
+  // Pure: turn raw feed data into only what is safe to show.
+  function prepare(data) {
+    data = data || {};
+    var items = (Array.isArray(data.items) ? data.items : [])
+      .filter(function (it) { return itemProblems(it).length === 0; })
+      .sort(function (a, b) { return Date.parse(b.date) - Date.parse(a.date); });
+    var fixtures = (Array.isArray(data.fixtures) ? data.fixtures : [])
+      .filter(function (f) { return fixtureProblems(f).length === 0; })
+      .sort(function (a, b) { return Date.parse(a.start) - Date.parse(b.start); });
+    return { items: items, fixtures: fixtures };
+  }
+
+  // DOM helpers — textContent only; feed text is never parsed as HTML.
+  function el(doc, tag, cls, text) {
+    var e = doc.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function bi(doc, tag, cls, en, zh) {
+    var w = el(doc, tag, cls);
+    var a = el(doc, 'span', null, en); a.setAttribute('data-en', '');
+    var b = el(doc, 'span', null, zh); b.setAttribute('data-zh', '');
+    w.appendChild(a); w.appendChild(b);
+    return w;
+  }
+  function link(doc, href, text) {
+    var a = el(doc, 'a', 'src', text);
+    a.href = href; a.rel = 'noopener'; a.target = '_blank';
+    return a;
+  }
+
+  function renderInto(doc, feedEl, fixEl, data, tz) {
+    var v = prepare(data);
+    feedEl.textContent = '';
+    fixEl.textContent = '';
+
+    if (!v.fixtures.length) {
+      fixEl.appendChild(bi(doc, 'p', 'pending',
+        'Fixtures — in preparation. Nothing is shown until an official schedule is loaded; we never guess.',
+        '賽程 — 準備中。未有官方賽程之前一律唔顯示；我哋從不估。'));
+    } else {
+      var ul = el(doc, 'ul', 'fixtures');
+      v.fixtures.forEach(function (f) {
+        var li = el(doc, 'li', 'fixture');
+        li.appendChild(el(doc, 'span', 'fx-time', formatLocal(f.start, 'en', tz)));
+        li.appendChild(el(doc, 'span', 'fx-vs', 'T1 vs ' + f.opponent + (f.result ? ' · ' + f.result : '')));
+        li.appendChild(el(doc, 'span', 'fx-event', f.event));
+        li.appendChild(link(doc, f.source, parseUrl(f.source).host));
+        ul.appendChild(li);
+      });
+      fixEl.appendChild(ul);
+    }
+
+    if (!v.items.length) {
+      feedEl.appendChild(bi(doc, 'p', 'pending',
+        'Silence — nothing new from T1. That is the product working.',
+        '靜默 — T1 暫時冇新嘢。靜默就係產品運作緊。'));
+      return v;
+    }
+    var list = el(doc, 'ol', 'feed');
+    v.items.forEach(function (it) {
+      var L = LABELS[it.label];
+      var li = el(doc, 'li', 'item ' + L.cls);
+      li.setAttribute('data-label', it.label);
+      li.appendChild(bi(doc, 'span', 'chip ' + L.cls, L.en, L.zh));
+      if (it.topic === 'faker') li.appendChild(el(doc, 'span', 'chip topic-faker', 'Faker'));
+      li.appendChild(bi(doc, 'p', 'title', it.title.en, it.title.zh));
+      var meta = el(doc, 'p', 'meta');
+      meta.appendChild(el(doc, 'time', null, it.date.length > 10 ? formatLocal(it.date, 'en', tz) : it.date));
+      meta.appendChild(doc.createTextNode(' · '));
+      meta.appendChild(link(doc, it.source, parseUrl(it.source).host));
+      li.appendChild(meta);
+      list.appendChild(li);
+    });
+    feedEl.appendChild(list);
+    return v;
+  }
+
+  var api = {
+    LABELS: LABELS, OFFICIAL_HOSTS: OFFICIAL_HOSTS, isOfficialSource: isOfficialSource,
+    itemProblems: itemProblems, fixtureProblems: fixtureProblems, validDate: validDate,
+    formatLocal: formatLocal, prepare: prepare, renderInto: renderInto, viewerZone: viewerZone
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.OpenT1Alarm = api;
+
+  // Browser boot.
+  if (typeof document !== 'undefined' && typeof fetch !== 'undefined' && document.getElementById) {
+    var boot = function () {
+      var feedEl = document.getElementById('alarmFeed'), fixEl = document.getElementById('alarmFixtures');
+      if (!feedEl || !fixEl) return;
+      var tzEl = document.getElementById('alarmTz');
+      if (tzEl) tzEl.textContent = viewerZone() || 'UTC';
+      fetch('/alarm.json', { cache: 'no-cache' }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      }).then(function (data) {
+        renderInto(document, feedEl, fixEl, data);
+        var up = document.getElementById('alarmUpdated');
+        if (up && validDate(data.updated)) up.textContent = data.updated;
+        document.body.setAttribute('data-alarm', 'ready');
+      }).catch(function () {
+        feedEl.textContent = '';
+        feedEl.appendChild(bi(document, 'p', 'pending err',
+          'The alarm feed could not load. Nothing is shown rather than something wrong.',
+          '警報資料載入失敗。寧可唔顯示，都唔顯示錯嘢。'));
+        document.body.setAttribute('data-alarm', 'error');
+      });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+  }
+})(typeof window !== 'undefined' ? window : this);

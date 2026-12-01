@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "updated": "2026-11-30",
+  "note": "Seed = Faker milestones from the public record only. Fixtures stay empty until an official schedule is loaded; never invent one.",
+  "fixtures": [],
+  "items": [
+    {
+      "id": "worlds-2013",
+      "topic": "faker",
+      "label": "official",
+      "date": "2013-10-04",
+      "title": {
+        "en": "T1 (then SK Telecom T1) win the 2013 League of Legends World Championship — Faker’s 1st world title.",
+        "zh": "T1（當時名為 SK Telecom T1）奪得 2013 年英雄聯盟世界賽冠軍——Faker 第一個世界冠軍。"
+      },
+      "source": "https://lolesports.com/"
+    },
+    {
+      "id": "worlds-2015",
+      "topic": "faker",
+      "label": "official",
+      "date": "2015-10-31",
+      "title": {
+        "en": "T1 (then SK Telecom T1) win the 2015 League of Legends World Championship — Faker’s 2nd world title.",
+        "zh": "T1（當時名為 SK Telecom T1）奪得 2015 年英雄聯盟世界賽冠軍——Faker 第二個世界冠軍。"
+      },
+      "source": "https://lolesports.com/"
+    },
+    {
+      "id": "worlds-2016",
+      "topic": "faker",
+      "label": "official",
+      "date": "2016-10-29",
+      "title": {
+        "en": "T1 (then SK Telecom T1) win the 2016 League of Legends World Championship — Faker’s 3rd world title.",
+        "zh": "T1（當時名為 SK Telecom T1）奪得 2016 年英雄聯盟世界賽冠軍——Faker 第三個世界冠軍。"
+      },
+      "source": "https://lolesports.com/"
+    },
+    {
+      "id": "worlds-2023",
+      "topic": "faker",
+      "label": "official",
+      "date": "2023-11-19",
+      "title": {
+        "en": "T1 win the 2023 League of Legends World Championship — Faker’s 4th world title.",
+        "zh": "T1 奪得 2023 年英雄聯盟世界賽冠軍——Faker 第四個世界冠軍。"
+      },
+      "source": "https://lolesports.com/"
+    },
+    {
+      "id": "worlds-2024",
+      "topic": "faker",
+      "label": "official",
+      "date": "2024-11-02",
+      "title": {
+        "en": "T1 win the 2024 League of Legends World Championship — Faker’s 5th world title.",
+        "zh": "T1 奪得 2024 年英雄聯盟世界賽冠軍——Faker 第五個世界冠軍。"
+      },
+      "source": "https://lolesports.com/"
+    },
+    {
+      "id": "worlds-2025",
+      "topic": "faker",
+      "label": "official",
+      "date": "2025-11-09",
+      "title": {
+        "en": "T1 win the 2025 League of Legends World Championship — Faker’s 6th world title.",
+        "zh": "T1 奪得 2025 年英雄聯盟世界賽冠軍——Faker 第六個世界冠軍。"
+      },
+      "source": "https://lolesports.com/"
+    }
+  ]
+}

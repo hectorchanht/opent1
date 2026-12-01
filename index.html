@@ -39,6 +39,23 @@ footer.site{border-top:1px solid var(--border);padding:28px 0 40px;color:var(--m
 footer.site a{color:var(--accent)}
 body.en [data-zh],body.zh [data-en]{display:none}body.en [data-en]{display:block}body.zh [data-zh]{display:block}
 span[data-en],span[data-zh]{display:none}body.en span[data-en]{display:inline}body.zh span[data-zh]{display:inline}
+.alarm .tz{color:var(--muted);font-size:14px;margin:0 0 14px}
+.feed,.fixtures{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.item,.fixture{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 16px;min-width:0}
+.item.lbl-official{border-left:4px solid var(--accent)}
+.item.lbl-rumour{border-left:4px dashed #c9a227}
+.item.lbl-unverified{border-left:4px dotted var(--muted)}
+.chip{display:inline-block;font-size:12px;font-weight:800;letter-spacing:.06em;border-radius:999px;padding:2px 10px;margin:0 6px 6px 0;border:1px solid}
+.chip.lbl-official{background:var(--accent);border-color:var(--accent);color:#fff}
+.chip.lbl-rumour{color:#c9a227;border-color:#c9a227;background:transparent;border-style:dashed}
+.chip.lbl-unverified{color:var(--muted);border-color:var(--muted);background:transparent;border-style:dotted}
+.chip.topic-faker{color:var(--text);border-color:var(--border)}
+.item .title{margin:0 0 4px;font-weight:600;overflow-wrap:anywhere}
+.item .meta{margin:0;color:var(--muted);font-size:13px}
+.src{color:var(--accent);overflow-wrap:anywhere}
+.fixture{display:flex;flex-wrap:wrap;gap:6px 14px}
+.pending{color:var(--muted);font-style:italic}
+.legend{color:var(--muted);font-size:14px}
 </style>  <link rel="canonical" href="https://opent1.dawnstudio.app/">
 </head>
 <body class="en">
@@ -51,14 +68,25 @@ span[data-en],span[data-zh]{display:none}body.en span[data-en]{display:inline}bo
 <p class="lede"><span data-en>The T1 Alarm — follow ONLY T1 (and Faker). Official announcements the moment they land. Total silence otherwise. The silence IS the product.</span><span data-zh>T1 警報——只跟 T1（同 Faker）。官方公佈一出即報。其他時間，完全靜默。靜默本身就係產品。</span></p></div>
 <section><h2><span data-en>What it is</span><span data-zh>呢個係咩</span></h2>
 <p data-en>OpenT1 is a T1 product with Faker at its heart — not a generic esports app. The Alarm: official announcements the moment they land, fixtures and results converted to each fan's own timezone, Faker milestones. Truth labels for fans: official announcements clearly separated from rumour (官方 / 傳聞 / 未證實). And the Forum (應援區) — the best fan forum in it — multilingual from day one, because T1's fandom is global. Faker (Lee Sang-hyeok, 李相赫), T1 mid laner, holds six World Championship titles with the organisation (2013, 2015, 2016, 2023, 2024, 2025) — the most decorated player in League of Legends history. Not affiliated with T1 Entertainment & Sports — a fan product, stated plainly.</p><p data-zh>OpenT1 係以 Faker 為核心嘅 T1 產品——唔係通用電競 app。警報：官方公佈一出即報，賽程同賽果轉成每位粉絲自己嘅時區，仲有 Faker 里程碑。粉絲真偽標籤：官方公佈同傳聞清楚分開（官方 / 傳聞 / 未證實）。仲有論壇（應援區）——最好嘅粉絲論壇——第一日就多語言，因為 T1 嘅粉絲遍佈全球。Faker（李相赫，Lee Sang-hyeok），T1 中路選手，同隊攞過六屆世界冠軍（2013、2015、2016、2023、2024、2025）——英雄聯盟史上榮譽最多嘅選手。本產品與 T1 Entertainment & Sports 無關——係粉絲產品，明文聲明。</p></section>
+<section class="alarm" id="alarm"><h2><span data-en>The Alarm</span><span data-zh>警報</span></h2>
+<p class="legend"><span data-en>Only T1 and Faker. Every line wears one truth label — </span><span data-zh>只有 T1 同 Faker。每一條都掛一個真偽標籤——</span><span class="chip lbl-official"><span data-en>Official</span><span data-zh>官方</span></span><span class="chip lbl-rumour"><span data-en>Rumour</span><span data-zh>傳聞</span></span><span class="chip lbl-unverified"><span data-en>Unverified</span><span data-zh>未證實</span></span><span data-en>— and "official" only appears when the source is T1 or Riot themselves.</span><span data-zh>——「官方」只會喺來源係 T1 或 Riot 本身先出現。</span></p>
+<p class="tz"><span data-en>Times shown in your timezone: </span><span data-zh>時間按你嘅時區顯示：</span><b id="alarmTz">—</b> · <span data-en>feed updated </span><span data-zh>資料更新於 </span><span id="alarmUpdated">—</span></p>
+<h2><span data-en>Fixtures</span><span data-zh>賽程</span></h2>
+<div id="alarmFixtures"><p class="pending"><span data-en>Loading…</span><span data-zh>載入中…</span></p></div>
+<h2 style="margin-top:22px"><span data-en>Feed</span><span data-zh>動態</span></h2>
+<div id="alarmFeed"><noscript><p>The alarm feed needs JavaScript. Raw data: <a href="/alarm.json">alarm.json</a></p></noscript><p class="pending"><span data-en>Loading…</span><span data-zh>載入中…</span></p></div>
+</section>
+<section id="forum"><h2><span data-en>The Forum (應援區)</span><span data-zh>論壇（應援區）</span></h2>
+<p data-en>Coming next — in preparation. Accounts and posting need moderation in place before they open; we will not open a forum we cannot keep safe.</p><p data-zh>下一步 — 準備中。帳戶同發帖要先有管理機制先會開放；守唔住嘅論壇我哋唔會開。</p></section>
 <section><h2>END GOAL</h2><p data-en>Dawn's flagship fan product: the best T1 alarm and the best fan forum in it — many people will love it. Go OpenT1, support T1.</p><p data-zh>Dawn 嘅旗艦粉絲產品：最好嘅 T1 警報，入面有最好嘅粉絲論壇——好多人會鍾意。Go OpenT1，支持 T1。</p></section>
 <section><h2><span data-en>Roadmap</span><span data-zh>路線圖</span></h2>
-<p data-en>Roadmap — founding brief in preparation</p><p data-zh>路線圖 — 立派文件準備中</p><p data-en>Recorded next step: Space v1 (product front door, public), app build filed URGENT; the founder's personal Faker-only watch continues as dogfood #1.</p><p data-zh>已記錄嘅下一步：Space v1（產品門面，公開），app 開發已列 URGENT；創辦人嘅 Faker-only 個人 watch 繼續做 dogfood #1。</p></section>
+<p data-en>1. Alarm core (labelled feed, your-timezone fixtures) — v1 live. 2. Official fixture source wired in. 3. Forum (應援區) with moderation. 4. Korean alongside EN/繁中.</p><p data-zh>1. 警報核心（標籤動態、按你時區嘅賽程）— v1 已上線。2. 接入官方賽程來源。3. 論壇（應援區）連管理機制。4. 韓文，同英文／繁中並列。</p><p data-en>Recorded next step: Space v1 (product front door, public), app build filed URGENT; the founder's personal Faker-only watch continues as dogfood #1.</p><p data-zh>已記錄嘅下一步：Space v1（產品門面，公開），app 開發已列 URGENT；創辦人嘅 Faker-only 個人 watch 繼續做 dogfood #1。</p></section>
 <section><div class="status"><h2><span data-en>Status</span><span data-zh>狀態</span></h2>
-<p data-en>Founding — initialized, first release in preparation</p><p data-zh>創建中 — 已初始化，第一版準備中</p></div></section>
+<p data-en>Alarm core v1 live: truth-labelled T1/Faker feed and fixtures in your timezone. Fixtures and Forum in preparation.</p><p data-zh>警報核心 v1 已上線：真偽標籤 T1/Faker 動態，賽程按你嘅時區顯示。賽程資料同論壇準備中。</p></div></section>
 </main>
 <footer class="site"><div class="wrap"><span data-en>A Dawn Studio founding project — one human + AI, building in public.</span><span data-zh>Dawn Studio 立派 project — 一個人 + AI，公開建造中。</span><br>
-<a href="https://dawnstudio.app/">dawnstudio.app</a> · OpenT1 · <span data-en>No trackers.</span><span data-zh>零追蹤器。</span></div></footer>
+<a href="https://dawnstudio.app/">dawnstudio.app</a> · OpenT1 · <span data-en>Not affiliated with T1 Entertainment &amp; Sports — a fan product.</span><span data-zh>與 T1 Entertainment &amp; Sports 無關——粉絲產品。</span></div></footer>
+<script src="/alarm.js" defer></script>
 <script>var b=document.getElementById('langToggle');b.addEventListener('click',function(){document.body.classList.toggle('zh');document.body.classList.toggle('en');});</script>
 <!-- Dawn Analytics (PostHog, anonymous, opt-out in footer/settings) -->
 <script>

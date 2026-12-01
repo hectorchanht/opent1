@@ -1,3 +1,24 @@
 # opent1
 
-Dawn Studio founding project - initialized landing page, live at https://opent1.dawnstudio.app/
+OpenT1 — the T1 Alarm. Live at https://opent1.dawnstudio.app/
+A fan product; not affiliated with T1 Entertainment & Sports.
+
+## Files
+- `index.html` — the page (EN / 繁中).
+- `alarm.js` — Alarm core: reads `alarm.json`, filters it, renders it. No build, no dependencies.
+- `alarm.json` — the feed. `items` (news / milestones) and `fixtures` (matches).
+- `test.js` — `node test.js`. Must pass before any deploy (CI runs it on every push).
+
+## Rules the tests enforce
+- Only T1 and Faker (`topic` is `t1` or `faker`).
+- Every item has one truth label: `official` / `rumour` / `unverified` (官方 / 傳聞 / 未證實).
+- `official` only when `source` is an official T1 or Riot host or account (see `OFFICIAL_HOSTS` in `alarm.js`).
+  An item claiming official from any other source is dropped, never shown.
+- Fixtures are never invented: each needs an official `source` and a `start` with a timezone.
+  With no fixtures the page says 準備中 / in preparation.
+- Times are shown in the viewer's own timezone.
+
+## Adding to the feed
+Item: `{ "id", "topic": "t1"|"faker", "label", "date": "YYYY-MM-DD" or ISO time with zone, "title": { "en", "zh" }, "source": "https://..." }`
+Fixture: `{ "start": "2027-01-15T08:00:00Z", "opponent", "event", "source": "https://lolesports.com/...", "result": "2-1" (optional) }`
+Then `node test.js`, commit, push, deploy.
