@@ -27,6 +27,24 @@
 
   var TOPICS = ['t1', 'faker'];
 
+  // The Forum (應援區) runs on OpenQ — Dawn's shared forum layer (one Dawn account,
+  // sign-in optional). OpenT1 does not run its own forum: it bridges to rooms there.
+  // Rooms are one URL segment; OpenQ strips spaces and refuses reserved names.
+  var FORUM_ORIGIN = 'https://openq.dawnstudio.app';
+  var FORUM_ROOM = 'opent1';
+
+  function forumUrl(room) { return FORUM_ORIGIN + '/' + encodeURIComponent(room || FORUM_ROOM); }
+
+  // Match-day thread for a fixture: opent1-YYYYMMDD-<opponent>, dated in UTC so every
+  // fan in every timezone lands in the same room.
+  function matchRoom(f) {
+    var d = new Date(f && f.start);
+    if (isNaN(d.getTime())) return '';
+    var opp = String(f.opponent || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    if (!opp) return '';
+    return FORUM_ROOM + '-' + d.toISOString().slice(0, 10).replace(/-/g, '') + '-' + opp;
+  }
+
   function parseUrl(u) {
     if (typeof u !== 'string') return null;
     var m = /^https:\/\/([a-z0-9.-]+)(\/[^?#]*)?(?:[?#].*)?$/i.exec(u);
@@ -140,6 +158,12 @@
         li.appendChild(el(doc, 'span', 'fx-vs', 'T1 vs ' + f.opponent + (f.result ? ' · ' + f.result : '')));
         li.appendChild(el(doc, 'span', 'fx-event', f.event));
         li.appendChild(link(doc, f.source, parseUrl(f.source).host));
+        var room = matchRoom(f);
+        if (room) {
+          var t = bi(doc, 'a', 'src thread', 'Match thread', '賽日討論');
+          t.href = forumUrl(room); t.rel = 'noopener'; t.target = '_blank';
+          li.appendChild(t);
+        }
         ul.appendChild(li);
       });
       fixEl.appendChild(ul);
@@ -173,7 +197,8 @@
   var api = {
     LABELS: LABELS, OFFICIAL_HOSTS: OFFICIAL_HOSTS, isOfficialSource: isOfficialSource,
     itemProblems: itemProblems, fixtureProblems: fixtureProblems, validDate: validDate,
-    formatLocal: formatLocal, prepare: prepare, renderInto: renderInto, viewerZone: viewerZone
+    formatLocal: formatLocal, prepare: prepare, renderInto: renderInto, viewerZone: viewerZone,
+    FORUM_ORIGIN: FORUM_ORIGIN, FORUM_ROOM: FORUM_ROOM, forumUrl: forumUrl, matchRoom: matchRoom
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.OpenT1Alarm = api;

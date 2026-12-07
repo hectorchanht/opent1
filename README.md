@@ -22,3 +22,10 @@ A fan product; not affiliated with T1 Entertainment & Sports.
 Item: `{ "id", "topic": "t1"|"faker", "label", "date": "YYYY-MM-DD" or ISO time with zone, "title": { "en", "zh" }, "source": "https://..." }`
 Fixture: `{ "start": "2027-01-15T08:00:00Z", "opponent", "event", "source": "https://lolesports.com/...", "result": "2-1" (optional) }`
 Then `node test.js`, commit, push, deploy.
+
+## Forum (應援區)
+OpenT1 runs no forum of its own. The 應援區 is the room `opent1` on OpenQ, Dawn's shared forum
+(https://openq.dawnstudio.app/opent1 — one Dawn account, sign-in optional; OpenQ's rules apply).
+Each officially sourced fixture links a match-day thread `opent1-YYYYMMDD-<opponent>` (date in UTC, so
+every timezone lands in one room). Forum posts are fan talk and never carry a truth label.
+`FORUM_ORIGIN` / `FORUM_ROOM` in `alarm.js` are the one place these live; `test.js` pins them.

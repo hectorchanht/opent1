@@ -102,12 +102,45 @@ ok(A.prepare(data).items.length === data.items.length, 'every shipped item survi
 const worlds = data.items.filter(it => /^worlds-/.test(it.id)).map(it => it.id.slice(7)).sort().join(',');
 ok(worlds === '2013,2015,2016,2023,2024,2025', 'six Worlds titles exactly as the anchor facts: ' + worlds);
 
+
+// --- forum (應援區): a bridge to OpenQ rooms, never a second source of truth ----
+{
+  // Reserved by OpenQ (src/libs/url.js RESERVED_SEGMENTS): a room with one of these names is unreachable.
+  const RESERVED = ['settings', 'auth', 'api', 'u', '404', 'index'];
+  ok(A.FORUM_ORIGIN === 'https://openq.dawnstudio.app', 'forum lives on the shared Dawn OpenQ host');
+  ok(A.forumUrl() === 'https://openq.dawnstudio.app/opent1', 'main room is /opent1');
+  ok(!RESERVED.includes(A.FORUM_ROOM) && /^[a-z0-9-]+$/.test(A.FORUM_ROOM), 'main room name is a valid OpenQ room');
+  const fx = { start: '2027-01-15T23:30:00-05:00', opponent: 'Gen.G', event: 'LCK', source: 'https://lolesports.com/' };
+  ok(A.matchRoom(fx) === 'opent1-20270116-geng', 'match room is dated in UTC: ' + A.matchRoom(fx));
+  ok(A.matchRoom(Object.assign({}, fx, { start: '2027-01-16T04:30:00Z' })) === A.matchRoom(fx),
+    'same match from any timezone → same room');
+  ok(A.matchRoom({ start: 'nope', opponent: 'x' }) === '' && A.matchRoom({ start: fx.start, opponent: '!!' }) === '',
+    'no room for a broken fixture');
+  const feed = node('div'), fix = node('div');
+  A.renderInto(doc, feed, fix, { fixtures: [fx] }, 'UTC');
+  const th = all(fix, n => /\bthread\b/.test(n.className || ''));
+  ok(th.length === 1 && th[0].href === 'https://openq.dawnstudio.app/opent1-20270116-geng', 'sourced fixture links its match thread');
+  ok(/Match thread/.test(fix.textContent) && /賽日討論/.test(fix.textContent), 'match thread link is EN + 繁中');
+  const fix2 = node('div');
+  A.renderInto(doc, node('div'), fix2, { fixtures: [Object.assign({}, fx, { source: 'https://blog.example/' })] }, 'UTC');
+  ok(all(fix2, n => /\bthread\b/.test(n.className || '')).length === 0, 'unsourced fixture gets no thread (no invented match)');
+}
+
 // --- page ---------------------------------------------------------------------
 const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 ok(/Not affiliated with T1 Entertainment/.test(html), 'page states it is not affiliated (EN)');
 ok(/與 T1 Entertainment &amp; Sports 無關|與 T1 Entertainment & Sports 無關/.test(html), 'page states it is not affiliated (ZH)');
 ok(/<script src="\/alarm\.js"/.test(html), 'page loads alarm.js');
 ok(/id="alarmFeed"/.test(html) && /id="alarmFixtures"/.test(html), 'page has feed and fixture mounts');
+{
+  const m = /<section id="forum">([\s\S]*?)<\/section>/.exec(html);
+  const f = m ? m[1] : '';
+  ok(!!m, 'page has the forum section');
+  ok(f.includes('href="' + A.forumUrl() + '"'), 'forum button points at the same room alarm.js uses');
+  ok(/never official news/.test(f) && /永遠唔係官方消息/.test(f), 'forum says posts are never official (EN + 繁中)');
+  ok(!/lbl-official/.test(f), 'forum section wears no Official label styling');
+  ok(!/Coming next|準備中/.test(f), 'forum section no longer claims to be unopened');
+}
 ok(!/No trackers/.test(html) || !/posthog/i.test(html), 'no "No trackers" claim while analytics is on the page');
 
 console.log((failed ? 'FAILED' : 'ok') + ' — ' + passed + ' passed, ' + failed + ' failed');
