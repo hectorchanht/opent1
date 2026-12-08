@@ -271,6 +271,146 @@ const bootTests = [
   })
 ];
 
+// ==== coverage burn 2026-12-08: boot edges + inline page scripts ===============
+// --- alarm boot: remaining branches ----------------------------------------------
+{
+  const vm = require('vm');
+  // No mounts on the page → boot does nothing (no fetch, no crash).
+  let fetched = 0;
+  const bare = Object.assign({}, doc, { readyState: 'complete', body: node('body'), getElementById: () => null, addEventListener() {} });
+  vm.runInNewContext(src, { document: bare, fetch: () => { fetched++; return Promise.resolve(); }, Intl, Date, Promise, console });
+  ok(fetched === 0, 'boot: page without mounts does not fetch');
+  // Document still loading → boot waits for DOMContentLoaded.
+  const handlers = {};
+  const loading = Object.assign({}, bare, { readyState: 'loading', addEventListener(ev, fn) { handlers[ev] = fn; } });
+  vm.runInNewContext(src, { document: loading, fetch: () => { fetched++; return Promise.resolve(); }, Intl, Date, Promise, console });
+  ok(typeof handlers.DOMContentLoaded === 'function' && fetched === 0, 'boot: waits for DOMContentLoaded while loading');
+}
+bootTests.push(
+  bootPage(() => Promise.resolve({ ok: true, json: () => Promise.resolve(Object.assign({}, data, { updated: 'yesterday' })) })).then(({ els, body }) => {
+    ok(body.attrs['data-alarm'] === 'ready' && els.alarmUpdated.textContent === '', 'boot: invalid "updated" is not written to the page');
+  }),
+  bootPage(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [{ topic: 't1', label: 'official', date: '2026-01-10', title: { en: 'FAKE', zh: '假' }, source: 'https://leaks.example/' }] }) })).then(({ els }) => {
+    ok(!/FAKE/.test(els.alarmFeed.textContent) && /靜默/.test(els.alarmFeed.textContent), 'boot: live feed of only fake-official items shows silence, not the fake');
+  })
+);
+
+// --- inline page scripts (index.html): language toggle + Dawn Analytics ----------
+const inlineScripts = [];
+html.replace(/<script>([\s\S]*?)<\/script>/g, (_, s) => inlineScripts.push(s));
+const langJs = inlineScripts.find(s => /langToggle/.test(s));
+const daJs = inlineScripts.find(s => /window\.DA\s*=/.test(s));
+ok(!!langJs && !!daJs, 'page has the language toggle and analytics scripts');
+
+function classList(initial) {
+  const set = new Set(initial);
+  return { toggle(c) { set.has(c) ? set.delete(c) : set.add(c); }, contains: c => set.has(c), toString: () => [...set].sort().join(' ') };
+}
+if (langJs) {
+  const vm = require('vm');
+  let click;
+  const body = { classList: classList(['en']) };
+  vm.runInNewContext(langJs, { document: { body, getElementById: id => id === 'langToggle' ? { addEventListener(ev, fn) { if (ev === 'click') click = fn; } } : null } });
+  ok(/<body class="en">/.test(html), 'page starts in EN');
+  click(); ok(String(body.classList) === 'zh', 'language toggle: EN → 繁中');
+  click(); ok(String(body.classList) === 'en', 'language toggle: 繁中 → EN');
+}
+
+if (daJs) {
+  // Fake browser: vm's global is the window, so the second IIFE's bare `DA` is window.DA.
+  const vm = require('vm');
+  const run = opts => {
+    const sent = [], docHandlers = {}, winHandlers = {};
+    const store = Object.assign({}, (opts && opts.ls) || {});
+    const throws = opts && opts.lsThrows;
+    const ctx = vm.createContext({});
+    const g = vm.runInContext('this', ctx);
+    let n = 0;
+    Object.assign(g, {
+      window: g, innerWidth: 1280, doNotTrack: null, URL, JSON,
+      localStorage: throws
+        ? { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); }, removeItem() { throw new Error('denied'); } }
+        : { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
+      crypto: { randomUUID: () => 'uuid-' + (++n) },
+      addEventListener(ev, fn) { winHandlers[ev] = fn; },
+      location: { pathname: (opts && opts.path) || '/', search: '?ref=secret-token', host: 'opent1.dawnstudio.app', href: 'https://opent1.dawnstudio.app/?ref=secret-token' },
+      document: { documentElement: { lang: 'en' }, visibilityState: 'visible', cookie: '', addEventListener(ev, fn) { docHandlers[ev] = fn; } },
+      navigator: { doNotTrack: (opts && opts.dnt) || null, sendBeacon: (url, blob) => { sent.push({ url, body: JSON.parse(blob.text) }); return true; } },
+      Blob: function (parts) { this.text = parts.join(''); },
+      fetch: () => Promise.resolve(),
+      setInterval: () => 1, clearInterval() {}
+    });
+    vm.runInContext(daJs, ctx);
+    const events = () => sent.flatMap(s => s.body.batch.map(e => e.event));
+    return { sent, store, DA: g.DA, docHandlers, winHandlers, g, events };
+  };
+  const anchor = href => ({ getAttribute: () => null, parentNode: null, closest: () => ({ href }) });
+
+  // Normal visit.
+  {
+    const r = run();
+    r.DA.flush();
+    ok(r.events().join() === 'session_start,pageview', 'analytics: visit sends session_start + pageview');
+    ok(r.sent.every(s => s.url === 'https://us.i.posthog.com/batch/'), 'analytics: only posts to the PostHog batch endpoint');
+    const all = JSON.stringify(r.sent);
+    ok(!/secret-token/.test(all), 'analytics: query string never leaves the page (pathname only)');
+    ok(r.sent[0].body.batch.every(e => e.distinct_id === r.store['dawn-anon-id']), 'analytics: events carry the anonymous id only');
+    ok(r.g.document.cookie === '', 'analytics: sets no cookies');
+    ok(Object.keys(r.store).sort().join() === 'dawn-anon-id,dawn-last-visit', 'analytics: stores only anon id + last visit');
+    // Outbound link click: host only, never the full URL.
+    r.docHandlers.click({ target: anchor('https://lolesports.com/schedule?x=1') });
+    r.docHandlers.click({ target: anchor('https://opent1.dawnstudio.app/#forum') });
+    r.DA.flush();
+    const out = r.sent.flatMap(s => s.body.batch).filter(e => e.event === 'outbound');
+    ok(out.length === 1 && out[0].properties.dest === 'lolesports.com', 'analytics: outbound click records host only; same-site link not counted');
+    ok(!/schedule\?x=1/.test(JSON.stringify(r.sent)), 'analytics: outbound path/query never sent');
+    // pagehide ends the session once.
+    // BUG: endSession() sets state.enabled = false *before* flush(), and flush() returns early when
+    // disabled — so session_end (and its duration_bucket) is queued but never sent. Session length is lost.
+    r.winHandlers.pagehide(); r.winHandlers.pagehide();
+    const ends = r.events().filter(e => e === 'session_end').length;
+    ok(ends <= 1, 'analytics: session_end never sent twice');
+    known(ends === 0, 'analytics: session_end is sent on pagehide (with duration_bucket)');
+  }
+  // Returning visitor.
+  {
+    const r = run({ ls: { 'dawn-anon-id': 'old-id', 'dawn-last-visit': String(Date.now() - 3 * 86400000) } });
+    r.DA.flush();
+    const rv = r.sent.flatMap(s => s.body.batch).find(e => e.event === 'return_visit');
+    ok(rv && rv.properties.days_since_last === 3 && rv.distinct_id === 'old-id', 'analytics: returning visitor keeps id, days_since_last=3');
+  }
+  // Do Not Track and stored opt-out: nothing sent, nothing stored.
+  {
+    const r = run({ dnt: '1' });
+    r.DA.track('x'); r.DA.flush();
+    ok(r.sent.length === 0 && !('dawn-anon-id' in r.store), 'analytics: Do Not Track → nothing sent, no id stored');
+    const r2 = run({ ls: { 'dawn-analytics-off': '1' } });
+    r2.DA.flush();
+    ok(r2.sent.length === 0 && !('dawn-anon-id' in r2.store), 'analytics: stored opt-out → nothing sent, no id stored');
+  }
+  // setOptOut(true): last event is the opt-out, then silence; id forgotten.
+  {
+    const r = run();
+    r.DA.setOptOut(true);
+    const before = r.sent.length;
+    ok(r.events().slice(-1)[0] === 'analytics_optout', 'analytics: opt-out sends analytics_optout as the last event');
+    r.DA.track('pageview', {}); r.DA.flush(); r.winHandlers.pagehide();
+    ok(r.sent.length === before, 'analytics: nothing sent after opt-out (not even session_end)');
+    ok(r.store['dawn-analytics-off'] === '1' && !('dawn-anon-id' in r.store), 'analytics: opt-out stored, anon id deleted');
+    r.DA.setOptOut(false);
+    ok(!('dawn-analytics-off' in r.store), 'analytics: opting back in clears the flag');
+  }
+  // Blocked storage (private mode) never breaks the page.
+  {
+    let threw = false, r;
+    try { r = run({ lsThrows: true }); r.DA.flush(); } catch (e) { threw = true; }
+    ok(!threw && r.sent.length > 0, 'analytics: blocked localStorage does not crash the page');
+  }
+  // The page promises an opt-out "in footer/settings" and the module says the toggle must call
+  // DA.setOptOut. BUG: no control on the page calls it — the only ways out are DNT or devtools.
+  known(!/setOptOut\(/.test(html.replace(daJs, '')), 'page has an analytics opt-out control that calls DA.setOptOut');
+}
+
 Promise.all(bootTests).then(() => {
   knownBugs.forEach(b => console.warn('KNOWN BUG (not fixed, not failed): ' + b));
   console.log((failed ? 'FAILED' : 'ok') + ' — ' + passed + ' passed, ' + failed + ' failed, ' + knownBugs.length + ' known bugs');
