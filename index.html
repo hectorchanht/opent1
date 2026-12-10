@@ -21,10 +21,6 @@
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang TC','Microsoft JhengHei',sans-serif;background:var(--bg);color:var(--text);line-height:1.65;overflow-x:hidden}
 :root{--bg:#0d0d12;--surface:#17171f;--text:#f5f3ee;--muted:#b9b4a8;--border:#2c2c38}
 .wrap{max-width:880px;margin:0 auto;padding:0 20px;width:100%;min-width:0}
-header.site{border-bottom:1px solid var(--border);padding:14px 0}
-header.site .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.brand{font-weight:800;letter-spacing:.02em;color:var(--text);text-decoration:none;font-size:18px;min-width:0;overflow-wrap:anywhere}
-.brand span{color:var(--accent)}
 .langbtn{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:7px 16px;cursor:pointer;font-size:14px;flex:0 0 auto}
 .hero{padding:64px 0 40px;text-align:left}
 .badge{display:inline-block;max-width:100%;border:1px solid var(--accent);color:var(--accent);border-radius:999px;padding:4px 14px;font-size:13px;font-weight:700;overflow-wrap:anywhere}
@@ -35,8 +31,6 @@ section{padding:28px 0;border-top:1px solid var(--border)}
 h2{font-size:14px;letter-spacing:.18em;text-transform:uppercase;color:var(--accent);margin:0 0 12px}
 section p{margin:0 0 12px;max-width:68ch;overflow-wrap:anywhere}
 .status{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px}
-footer.site{border-top:1px solid var(--border);padding:28px 0 40px;color:var(--muted);font-size:14px;margin-top:20px}
-footer.site a{color:var(--accent)}
 body.en [data-zh],body.zh [data-en]{display:none}body.en [data-en]{display:block}body.zh [data-zh]{display:block}
 span[data-en],span[data-zh]{display:none}body.en span[data-en]{display:inline}body.zh span[data-zh]{display:inline}
 .alarm .tz{color:var(--muted);font-size:14px;margin:0 0 14px}
@@ -60,10 +54,41 @@ span[data-en],span[data-zh]{display:none}body.en span[data-en]{display:inline}bo
 .cta:focus-visible,.src:focus-visible{outline:2px solid var(--text);outline-offset:3px}
 .legend{color:var(--muted);font-size:14px}
 </style>  <link rel="canonical" href="https://opent1.dawnstudio.app/">
+<!--dawn-chrome:style-->
+<style data-dawn-chrome="style" data-v="1">
+header.dawn-header[data-dawn-chrome],footer.dawn-footer[data-dawn-chrome]{box-sizing:border-box;display:block;position:relative;width:100%;max-width:none;min-height:0;margin:0;padding:14px var(--dawn-pad,20px);background:var(--dawn-bg,transparent);color:inherit;font:inherit;border:0;flex:none}
+header.dawn-header[data-dawn-chrome]{margin-bottom:var(--dawn-gap,0);border-bottom:1px solid var(--dawn-line,color-mix(in srgb,currentColor 14%,transparent))}
+header.dawn-header--fixed[data-dawn-chrome]{position:fixed;top:0;left:0;right:0;z-index:50;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+header.dawn-header--sticky[data-dawn-chrome]{position:sticky;top:0;z-index:50;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.dawn-header__inner,.dawn-footer__inner{max-width:var(--dawn-max,1080px);margin:0 auto}
+.dawn-header__inner{display:flex;align-items:center;flex-wrap:wrap;gap:10px 22px;min-height:44px}
+.dawn-header[data-dawn-chrome] .dawn-header__brand{display:inline-flex;align-items:center;gap:10px;margin-right:auto;color:inherit;font-weight:800;letter-spacing:.02em;text-decoration:none;white-space:nowrap}
+.dawn-header__brand img{width:32px;height:32px;border-radius:8px;flex:none}
+.dawn-header__nav{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0;padding:0}
+.dawn-header[data-dawn-chrome] .dawn-header__nav a{color:inherit;opacity:.75;font-weight:600;text-decoration:none;white-space:nowrap}
+.dawn-header[data-dawn-chrome] .dawn-header__nav a:hover,.dawn-header[data-dawn-chrome] .dawn-header__nav a:focus-visible{opacity:1;color:var(--dawn-accent,inherit)}
+.dawn-header__actions{display:flex;align-items:center;gap:8px}
+@media (max-width:640px){.dawn-header__nav{order:3;width:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}}
+footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bottom:40px;border-top:1px solid var(--dawn-line,color-mix(in srgb,currentColor 14%,transparent));font-size:.875rem;line-height:1.6}
+.dawn-footer__inner{display:flex;flex-direction:column;gap:10px}
+.dawn-footer[data-dawn-chrome] p{margin:0;color:inherit}
+.dawn-footer__links,.dawn-footer__fleet{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;padding:0}
+.dawn-footer[data-dawn-chrome] a{color:inherit;opacity:.75;text-decoration:none}
+.dawn-footer[data-dawn-chrome] a:hover,.dawn-footer[data-dawn-chrome] a:focus-visible{opacity:1;color:var(--dawn-accent,inherit)}
+.dawn-footer[data-dawn-chrome] .dawn-footer__fleet a:first-child{font-weight:700;opacity:.9}
+.dawn-footer[data-dawn-chrome] .dawn-footer__legal{opacity:.6}
+</style>
+<!--/dawn-chrome:style-->
 </head>
 <body class="en">
-<header class="site"><div class="wrap"><a class="brand" href="https://dawnstudio.app/">DAWN<span>STUDIO</span></a>
-<button class="langbtn" id="langToggle" type="button">繁中 / EN</button></div></header>
+<!--dawn-chrome:header-->
+<header class="dawn-header" data-dawn-chrome="header" style="--dawn-accent:#e8402a;--dawn-max:840px">
+  <div class="dawn-header__inner">
+    <a class="dawn-header__brand" href="/" aria-label="OpenT1 home"><img src="/favicon.svg" alt="" width="32" height="32"><span>OpenT1</span></a>
+    <div class="dawn-header__actions"><button class="langbtn" id="langToggle" type="button">繁中 / EN</button></div>
+  </div>
+</header>
+<!--/dawn-chrome:header-->
 <main class="wrap">
 <div class="hero"><span class="badge"><span data-en>Founding — initialized</span><span data-zh>創建中 — 已初始化</span></span>
 <h1>OpenT1</h1>
@@ -89,8 +114,15 @@ span[data-en],span[data-zh]{display:none}body.en span[data-en]{display:inline}bo
 <section><div class="status"><h2><span data-en>Status</span><span data-zh>狀態</span></h2>
 <p data-en>Alarm core v1 live: truth-labelled T1/Faker feed and fixtures in your timezone. Forum (應援區) open on OpenQ. Fixture data in preparation.</p><p data-zh>警報核心 v1 已上線：真偽標籤 T1/Faker 動態，賽程按你嘅時區顯示。論壇（應援區）已喺 OpenQ 開放。賽程資料準備中。</p></div></section>
 </main>
-<footer class="site"><div class="wrap"><span data-en>A Dawn Studio founding project — one human + AI, building in public.</span><span data-zh>Dawn Studio 立派 project — 一個人 + AI，公開建造中。</span><br>
-<a href="https://dawnstudio.app/">dawnstudio.app</a> · OpenT1 · <span data-en>Not affiliated with T1 Entertainment &amp; Sports — a fan product.</span><span data-zh>與 T1 Entertainment &amp; Sports 無關——粉絲產品。</span></div></footer>
+<!--dawn-chrome:footer-->
+<footer class="dawn-footer" data-dawn-chrome="footer" style="--dawn-accent:#e8402a;--dawn-max:840px">
+  <div class="dawn-footer__inner">
+    <p class="dawn-footer__product"><strong>OpenT1</strong> · <span data-en>A Dawn Studio founding project — one human + AI, building in public.</span><span data-zh>Dawn Studio 立派 project — 一個人 + AI，公開建造中。</span> · <span data-en>Not affiliated with T1 Entertainment &amp; Sports — a fan product.</span><span data-zh>與 T1 Entertainment &amp; Sports 無關——粉絲產品。</span></p>
+    <nav class="dawn-footer__fleet" aria-label="Dawn Studio"><a href="https://dawnstudio.app/">Dawn Studio</a><a href="https://dawnstudio.app/apps">Apps</a><a href="https://dawnstudio.app/games">Games</a><a href="https://dawnstudio.app/open">Open Series</a><a href="https://dawnstudio.app/blog">Blog</a><a href="https://dawnstudio.app/changelog">Changelog</a><a href="https://dawnstudio.app/privacy">Privacy</a></nav>
+    <p class="dawn-footer__legal">© 2026 Dawn Studio · Built in the open by one human + AI</p>
+  </div>
+</footer>
+<!--/dawn-chrome:footer-->
 <script src="/alarm.js" defer></script>
 <script>var b=document.getElementById('langToggle');b.addEventListener('click',function(){document.body.classList.toggle('zh');document.body.classList.toggle('en');});</script>
 <!-- Dawn Analytics (PostHog, anonymous, opt-out in footer/settings) -->

@@ -1,0 +1,19 @@
+{
+  "$schema-note": "Props for the ONE shared Dawn chrome (https://dawnstudio.app/lib/dawn-chrome/v1/dawn-chrome.mjs). Edit here, then `node scripts/dawn-chrome.mjs sync`; CI runs `check`.",
+  "brand": {
+    "name": "OpenT1",
+    "logo": "/favicon.svg",
+    "href": "/"
+  },
+  "accent": "#e8402a",
+  "maxWidth": "840px",
+  "header": {
+    "actions": "<button class=\"langbtn\" id=\"langToggle\" type=\"button\">繁中 / EN</button>"
+  },
+  "footer": {
+    "tagline": "<strong>OpenT1</strong> · <span data-en>A Dawn Studio founding project — one human + AI, building in public.</span><span data-zh>Dawn Studio 立派 project — 一個人 + AI，公開建造中。</span> · <span data-en>Not affiliated with T1 Entertainment &amp; Sports — a fan product.</span><span data-zh>與 T1 Entertainment &amp; Sports 無關——粉絲產品。</span>"
+  },
+  "pages": [
+    "index.html"
+  ]
+}
