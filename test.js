@@ -442,6 +442,10 @@ if (daJs) {
   }
   const badge = css.match(/\.badge\{([^}]*)\}/);
   ok(!!badge && !/border-radius|border:/.test(badge[1]), 'hero status line is plain text, not an accent eyebrow pill (impeccable hero-eyebrow-chip)');
+  // impeccable cramped-padding: 12px chip text needs >= 4px vertical inset inside its border
+  const chip = css.match(/\.chip\{([^}]*)\}/);
+  const pad = chip && chip[1].match(/padding:(\d+)px/);
+  ok(!!pad && +pad[1] >= 4, 'chip has >= 4px vertical padding (impeccable cramped-padding; got ' + (pad && pad[1]) + 'px)');
 }
 
 Promise.all(bootTests).then(() => {
