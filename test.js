@@ -411,6 +411,18 @@ if (daJs) {
   known(!/setOptOut\(/.test(html.replace(daJs, '')), 'page has an analytics opt-out control that calls DA.setOptOut');
 }
 
+// --- design lint T15 (text wall): the first screen leads with a TL;DR, both languages ------------
+{
+  const hero = (html.match(/<div class="hero">([\s\S]*?)<\/div>/) || [])[1] || '';
+  const tldr = (hero.match(/<ul class="tldr" data-tldr[^>]*>([\s\S]*?)<\/ul>/) || [])[1] || '';
+  ok(!!tldr, 'T15: hero carries a .tldr[data-tldr] summary above the long "What it is" prose');
+  const items = (tldr.match(/<li>/g) || []).length;
+  ok(items >= 3 && items <= 5, 'T15: TL;DR has 3-5 points (got ' + items + ')');
+  const en = (tldr.match(/<span data-en>/g) || []).length, zh = (tldr.match(/<span data-zh>/g) || []).length;
+  ok(en > 0 && en === zh, 'T15: every TL;DR point is in EN and 繁中');
+  ok(html.indexOf('class="tldr"') < html.indexOf('<h2><span data-en>What it is'), 'T15: TL;DR sits before the "What it is" paragraph');
+}
+
 Promise.all(bootTests).then(() => {
   knownBugs.forEach(b => console.warn('KNOWN BUG (not fixed, not failed): ' + b));
   console.log((failed ? 'FAILED' : 'ok') + ' — ' + passed + ' passed, ' + failed + ' failed, ' + knownBugs.length + ' known bugs');
