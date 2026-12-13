@@ -423,6 +423,27 @@ if (daJs) {
   ok(html.indexOf('class="tldr"') < html.indexOf('<h2><span data-en>What it is'), 'T15: TL;DR sits before the "What it is" paragraph');
 }
 
+// --- contrast (WCAG AA 4.5:1) on the seams the impeccable detector flagged --------------------
+{
+  const lum = h => { h = h.replace('#', ''); if (h.length === 3) h = h.replace(/./g, c => c + c);
+    return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))
+      .reduce((a, c, i) => a + c * [0.2126, 0.7152, 0.0722][i], 0); };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const css = (html.match(/<style>([\s\S]*?)<\/style>/) || [])[1] || '';
+  const v = name => (css.match(new RegExp('--' + name + ':(#[0-9a-fA-F]{3,6})')) || [])[1];
+  const col = (sel, prop) => { const m = css.match(new RegExp(sel.replace(/[.]/g, '\\.') + '\\{(?:[^}]*;)?' + prop + ':([^;}]+)')); if (!m) return null;
+    const c = m[1].trim(), r = c.match(/^var\(--([\w-]+)\)$/); return r ? v(r[1]) : c; };
+  const accent = v('accent'), surface = v('surface');
+  const chipFg = col('.chip.lbl-official', 'color');
+  ok(!!chipFg && ratio(chipFg, accent) >= 4.5, 'contrast: Official chip text on accent >= 4.5:1 (got ' + (chipFg && ratio(chipFg, accent).toFixed(2)) + ')');
+  for (const sel of ['h2', '.src']) {
+    const fg = col(sel, 'color');
+    ok(!!fg && ratio(fg, surface) >= 4.5, 'contrast: ' + sel + ' text on surface >= 4.5:1 (got ' + (fg && ratio(fg, surface).toFixed(2)) + ')');
+  }
+  const badge = css.match(/\.badge\{([^}]*)\}/);
+  ok(!!badge && !/border-radius|border:/.test(badge[1]), 'hero status line is plain text, not an accent eyebrow pill (impeccable hero-eyebrow-chip)');
+}
+
 Promise.all(bootTests).then(() => {
   knownBugs.forEach(b => console.warn('KNOWN BUG (not fixed, not failed): ' + b));
   console.log((failed ? 'FAILED' : 'ok') + ' — ' + passed + ' passed, ' + failed + ' failed, ' + knownBugs.length + ' known bugs');
