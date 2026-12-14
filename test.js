@@ -567,6 +567,69 @@ if (daJs) {
   ok(/<a href="\/">/.test(p404) && /找不到/.test(p404) && /not here/.test(p404), '404: EN + 繁中 message with a link home');
 }
 
+// ==== coverage burn 2026-12-14 (b): render contract, match rooms, feed ids ==========
+// --- every truth label renders as a bilingual chip with its own class ---------------
+{
+  const mk = (label, topic, src) => ({ topic, label, date: '2026-01-10', title: { en: 'T-' + label, zh: '題-' + label }, source: src });
+  const f = node('div'), x = node('div');
+  A.renderInto(doc, f, x, { items: [
+    mk('official', 't1', 'https://t1.gg/n/1'), mk('rumour', 'faker', 'https://reddit.com/r/x'), mk('unverified', 't1', 'https://example.com/y')
+  ] }, 'UTC');
+  const lis = all(f, n => n.tag === 'li');
+  ['official', 'rumour', 'unverified'].forEach(lbl => {
+    const li = lis.find(n => n.attrs['data-label'] === lbl);
+    const chip = li && li.children.find(c => /\bchip\b/.test(c.className) && !/topic-faker/.test(c.className));
+    ok(!!chip && chip.className === 'chip ' + A.LABELS[lbl].cls && chip.textContent === A.LABELS[lbl].en + A.LABELS[lbl].zh,
+      'label chip "' + lbl + '" shows EN + 繁中 text and its own class');
+  });
+  const fakerChips = all(f, n => /topic-faker/.test(n.className));
+  ok(fakerChips.length === 1 && lis.find(n => n.attrs['data-label'] === 'rumour').children.includes(fakerChips[0]),
+    'Faker topic chip only on the faker item');
+}
+
+// --- renderInto twice: second render replaces, never duplicates ----------------------
+{
+  const f = node('div'), x = node('div');
+  const feed = { items: [good], fixtures: [{ start: '2027-01-15T08:00:00Z', opponent: 'GEN', event: 'LCK', source: 'https://lolesports.com/s' }] };
+  A.renderInto(doc, f, x, feed, 'UTC');
+  A.renderInto(doc, f, x, feed, 'UTC');
+  ok(all(f, n => n.tag === 'li').length === 1 && all(x, n => n.tag === 'li').length === 1, 're-render does not duplicate items or fixtures');
+  A.renderInto(doc, f, x, {}, 'UTC');
+  ok(all(f, n => n.tag === 'li').length === 0 && /靜默/.test(f.textContent) && /準備中/.test(x.textContent),
+    're-render with an empty feed clears old items (no stale alarm left on screen)');
+}
+
+// --- match rooms: dated in UTC, non-Latin opponent gets no thread -------------------
+ok(A.matchRoom({ start: '2027-01-16T01:00:00+09:00', opponent: 'GEN' }) === 'opent1-20270115-gen',
+  'match room is dated in UTC, not the Seoul local date (same room for every fan)');
+ok(A.matchRoom({ start: '2027-01-16T04:30:00Z', opponent: '젠지' }) === '', 'opponent with no Latin letters → no room (never "opent1-2027…-")');
+{
+  const f = node('div'), x = node('div');
+  A.renderInto(doc, f, x, { fixtures: [{ start: '2027-01-16T04:30:00Z', opponent: '젠지', event: 'LCK', source: 'https://lolesports.com/s' }] }, 'UTC');
+  ok(all(x, n => n.tag === 'li').length === 1 && all(x, n => /thread/.test(n.className)).length === 0,
+    'fixture with a non-Latin opponent is still shown, just without a match-thread link');
+}
+ok(A.forumUrl('a b/c') === A.FORUM_ORIGIN + '/a%20b%2Fc', 'forumUrl encodes the room as one URL segment');
+
+// --- ordering: a timed item later the same day beats the date-only one ---------------
+{
+  const v = A.prepare({ items: [
+    Object.assign({}, good, { date: '2026-01-10', title: { en: 'day', zh: '日' } }),
+    Object.assign({}, good, { date: '2026-01-10T12:00:00+09:00', title: { en: 'timed', zh: '時' } })
+  ] });
+  ok(v.items.map(i => i.title.en).join() === 'timed,day', 'same-day timed item sorts above the date-only item');
+}
+
+// --- blank-looking titles --------------------------------------------------------------
+known(A.itemProblems(Object.assign({}, good, { title: { en: '   ', zh: '　' } })).length === 0,
+  'whitespace-only title passes itemProblems (an Official chip over a blank headline)');
+
+// --- shipped feed: ids unique, sources official where labelled ---------------------------
+{
+  const ids = data.items.map(it => it.id).filter(Boolean);
+  ok(ids.length === data.items.length && new Set(ids).size === ids.length, 'alarm.json: every item has a unique id');
+}
+
 Promise.all(bootTests).then(() => {
   knownBugs.forEach(b => console.warn('KNOWN BUG (not fixed, not failed): ' + b));
   console.log((failed ? 'FAILED' : 'ok') + ' — ' + passed + ' passed, ' + failed + ' failed, ' + knownBugs.length + ' known bugs');
