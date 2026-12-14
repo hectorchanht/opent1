@@ -448,6 +448,125 @@ if (daJs) {
   ok(!!pad && +pad[1] >= 4, 'chip has >= 4px vertical padding (impeccable cramped-padding; got ' + (pad && pad[1]) + 'px)');
 }
 
+// ==== coverage burn 2026-12-14: analytics privacy guardrails + error capture, feed integrity ====
+if (daJs) {
+  const vm = require('vm');
+  const ORIGIN = 'https://opent1.dawnstudio.app';
+  const runDA = opts => {
+    opts = opts || {};
+    const sent = [], docH = {}, winH = {}, store = {};
+    const ctx = vm.createContext({});
+    const g = vm.runInContext('this', ctx);
+    let n = 0;
+    Object.assign(g, {
+      window: g, innerWidth: opts.width || 1280, doNotTrack: null, URL, JSON, Math,
+      localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
+      crypto: { randomUUID: () => 'uuid-' + (++n) },
+      addEventListener(ev, fn) { (winH[ev] = winH[ev] || []).push(fn); },
+      location: { pathname: '/', search: '', host: 'opent1.dawnstudio.app', origin: ORIGIN, href: ORIGIN + '/' },
+      document: { documentElement: { lang: 'en' }, visibilityState: 'visible', cookie: '', addEventListener(ev, fn) { docH[ev] = fn; } },
+      navigator: { doNotTrack: null, sendBeacon: (url, blob) => { sent.push(JSON.parse(blob.text)); return true; } },
+      Blob: function (parts) { this.text = parts.join(''); },
+      fetch: () => Promise.resolve(),
+      setInterval: () => 1, clearInterval() {}
+    });
+    vm.runInContext(daJs, ctx);
+    const evs = () => sent.flatMap(s => s.batch);
+    const fire = (ev, arg) => (winH[ev] || []).forEach(fn => fn(arg));
+    return { DA: g.DA, g, docH, fire, evs, store };
+  };
+
+  // Guardrails on every event: no IP, no GeoIP, no person profile.
+  {
+    const r = runDA();
+    r.DA.track('probe', { $set: { email: 'a@b.co' }, $ip: '1.2.3.4', $process_person_profile: true, keep: 1 });
+    r.DA.flush();
+    const e = r.evs();
+    ok(e.length >= 3 && e.every(x => x.properties.$ip === '0.0.0.0' && x.properties.$geoip_disable === true && x.properties.$process_person_profile === false),
+      'analytics guardrail: every event has $ip=0.0.0.0, $geoip_disable, no person profile');
+    const probe = e.find(x => x.event === 'probe');
+    ok(probe && !('$set' in probe.properties) && probe.properties.keep === 1, 'analytics guardrail: caller $-props dropped ($set smuggling blocked), plain props kept');
+    ok(!/a@b\.co|1\.2\.3\.4/.test(JSON.stringify(e)), 'analytics guardrail: smuggled email / IP never sent');
+    const pv = e.find(x => x.event === 'pageview');
+    ok(pv && pv.properties.page === '/' && pv.properties.game === 'opent1' && pv.properties.product_type === 'site', 'analytics: pageview carries page path + opent1 site slug');
+  }
+
+  // Error capture: scrubbed, deduped, capped.
+  {
+    const r = runDA();
+    r.fire('error', { message: 'x', error: new Error('failed for bob@example.com order 1234567 at https://api.example/p?token=abc'),
+      filename: ORIGIN + '/alarm.js?v=secret#frag', lineno: 3, colno: 4 });
+    const err = r.evs().filter(x => x.event === 'error');
+    ok(err.length === 1, 'analytics errors: uncaught error sent at once as one error event');
+    const p = err[0] ? err[0].properties : {};
+    ok(!/bob@example|1234567|token=abc|secret|frag/.test(JSON.stringify(p)), 'analytics errors: email, long number, URL query and file query scrubbed');
+    ok(/\[email\]/.test(p.message) && /#/.test(p.message) && p.source === '/alarm.js' && p.line === 3 && p.col === 4,
+      'analytics errors: same-origin source is the bare path, line/col kept');
+    r.fire('error', { message: 'JSON.parse: unexpected "my password"', filename: 'https://cdn.example/lib.js?k=1', lineno: 1, colno: 1 });
+    const e2 = r.evs().filter(x => x.event === 'error')[1];
+    ok(e2 && !/password/.test(e2.properties.message) && e2.properties.source === 'https://cdn.example/lib.js',
+      'analytics errors: quoted user text stripped; cross-origin source is origin+path only');
+    r.fire('error', { message: 'JSON.parse: unexpected "my password"', filename: 'https://cdn.example/lib.js?k=1', lineno: 1, colno: 1 });
+    ok(r.evs().filter(x => x.event === 'error').length === 2, 'analytics errors: same error sent once');
+    r.fire('error', { type: 'error' }); // bare Event: failed <img>/<script> load
+    ok(r.evs().filter(x => x.event === 'error').length === 2, 'analytics errors: resource-load Event (no message) is not a JS error');
+    for (let i = 0; i < 6; i++) r.fire('error', { message: 'boom ' + i, filename: ORIGIN + '/a.js', lineno: i, colno: 0 });
+    ok(r.evs().filter(x => x.event === 'error').length === 5, 'analytics errors: at most 5 error events per page load');
+  }
+  {
+    const r = runDA();
+    r.fire('unhandledrejection', { reason: new TypeError('x is undefined') });
+    r.fire('unhandledrejection', { reason: 42 });
+    const rj = r.evs().filter(x => x.event === 'error').map(x => x.properties);
+    ok(rj.length === 2 && rj.every(p => p.error_kind === 'rejection') && rj[0].message === 'TypeError: x is undefined' && rj[1].message === 'non-error rejection',
+      'analytics errors: unhandled rejections captured (Error name kept, non-error reason generic)');
+  }
+
+  // Batching, flush on hide, CTA, platform, resetId, session_end bucket.
+  {
+    const r = runDA({ width: 500 });
+    r.DA.flush();
+    const base = r.evs().length;
+    for (let i = 0; i < 10; i++) r.DA.track('t' + i);
+    ok(r.evs().length === base + 10, 'analytics: queue of 10 flushes on its own (no timer needed)');
+    r.DA.track('late');
+    r.g.document.visibilityState = 'hidden'; r.docH.visibilitychange();
+    ok(r.evs().some(x => x.event === 'late'), 'analytics: tab hidden → queued events flushed');
+    ok(r.evs().every(x => x.properties.platform === 'mobile'), 'analytics: 500px wide → platform=mobile');
+    const ctaEl = { getAttribute: k => (k === 'data-cta' ? 'open-forum' : null), parentNode: null, closest: () => null };
+    r.docH.click({ target: { getAttribute: () => null, parentNode: ctaEl, closest: () => null } });
+    r.DA.flush();
+    const cta = r.evs().find(x => x.event === 'cta_click');
+    ok(cta && cta.properties.cta_id === 'open-forum', 'analytics: click inside a [data-cta] element records its cta_id');
+    const oldId = r.store['dawn-anon-id'];
+    const newId = r.DA.resetId();
+    r.DA.track('after-reset'); r.DA.flush();
+    const ar = r.evs().find(x => x.event === 'after-reset');
+    ok(newId && newId !== oldId && r.store['dawn-anon-id'] === newId && ar.distinct_id === newId, 'analytics: resetId swaps in a fresh id used from then on');
+    r.fire('pagehide');
+    const end = r.evs().find(x => x.event === 'session_end');
+    ok(end && end.properties.duration_bucket === '<60', 'analytics: session_end carries a duration_bucket');
+    r.DA.setOptOut(true);
+    ok(r.DA.resetId() === '' && !('dawn-anon-id' in r.store), 'analytics: resetId while opted out returns "" and stores no id');
+  }
+}
+
+// --- shipped feed integrity -------------------------------------------------------
+{
+  const ids = data.items.map(it => it.id);
+  ok(ids.every(id => typeof id === 'string' && id) && new Set(ids).size === ids.length, 'alarm.json item ids present and unique');
+  ok(data.items.every(it => it.date.slice(0, 10) <= data.updated.slice(0, 10)), 'alarm.json has no item dated after its "updated" date');
+  const fxResults = data.fixtures.filter(f => f.result != null);
+  ok(fxResults.every(f => Date.parse(f.start) <= Date.parse(data.updated) + 86400000), 'alarm.json: only past fixtures carry a result');
+}
+
+// --- 404 page -------------------------------------------------------------------
+{
+  const p404 = fs.readFileSync(path.join(__dirname, '404.html'), 'utf8');
+  ok(/<meta name="robots" content="noindex">/.test(p404), '404: noindex (not crawled as a real page)');
+  ok(/<a href="\/">/.test(p404) && /找不到/.test(p404) && /not here/.test(p404), '404: EN + 繁中 message with a link home');
+}
+
 Promise.all(bootTests).then(() => {
   knownBugs.forEach(b => console.warn('KNOWN BUG (not fixed, not failed): ' + b));
   console.log((failed ? 'FAILED' : 'ok') + ' — ' + passed + ' passed, ' + failed + ' failed, ' + knownBugs.length + ' known bugs');
