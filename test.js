@@ -630,6 +630,175 @@ known(A.itemProblems(Object.assign({}, good, { title: { en: '   ', zh: '　' } }
   ok(ids.length === data.items.length && new Set(ids).size === ids.length, 'alarm.json: every item has a unique id');
 }
 
+// ==== coverage burn 2026-12-21: truth-label bypasses, boot failure, analytics transport, CI chrome guard ====
+// --- "official" must not be reachable from a non-official source ----------------------
+{
+  const leak = { topic: 't1', date: '2026-01-10', title: { en: 'LEAK', zh: '假' } };
+  // BUG: LABELS.hasOwnProperty(['official']) coerces to 'official', but the source check uses ===, so
+  // a feed item with "label": ["official"] skips it and is rendered with the Official chip.
+  const arr = Object.assign({}, leak, { label: ['official'], source: 'https://leaks.example/x' });
+  const f = node('div');
+  A.renderInto(doc, f, node('div'), { items: [arr] }, 'UTC');
+  known(all(f, n => /\bchip lbl-official\b/.test(n.className || '')).length > 0,
+    'array label ["official"] from a non-official source is rejected, not shown with the Official chip');
+  // BUG: the account check reads the raw first path segment; browsers resolve "..", so the link
+  // passes as x.com/t1lol but opens x.com/leaker.
+  ['https://x.com/t1lol/../leaker/status/1', 'https://x.com/t1lol/%2e%2e/leaker/status/1'].forEach(u => {
+    ok(new URL(u).pathname === '/leaker/status/1', 'premise: browser opens another account for ' + u);
+    known(A.isOfficialSource(u), 'dot-segment path to another account is not official: ' + u);
+  });
+  ok(!A.isOfficialSource('https://x.com/leaker/t1lol') && !A.isOfficialSource('https://x.com/leaker?u=/t1lol') && !A.isOfficialSource('https://x.com/#/t1lol'),
+    'official account name later in the path, query or fragment does not count');
+  ok(!A.isOfficialSource('https://t1.gg\\@evil.example/') && !A.isOfficialSource(' https://t1.gg/'), 'backslash / leading-space URL tricks are not official');
+}
+
+// --- boot: failure and missing optional parts --------------------------------------------
+{
+  const vm = require('vm');
+  const boot = (fetchImpl, opts) => {
+    const els = { alarmFeed: node('div'), alarmFixtures: node('div') };
+    if (!(opts && opts.bare)) Object.assign(els, { alarmTz: node('b'), alarmUpdated: node('span') });
+    els.alarmFixtures.appendChild(node('p')).textContent = 'OLD FIXTURE';
+    const body = node('body'), calls = [];
+    const document = Object.assign({}, doc, { readyState: 'complete', body, getElementById: id => els[id] || null, addEventListener() {} });
+    vm.runInNewContext(src, { document, fetch: (...a) => { calls.push(a); return fetchImpl(); }, Intl: (opts && opts.Intl) || Intl, Date, Promise, console });
+    return new Promise(r => setTimeout(r, 10)).then(() => ({ els, body, calls }));
+  };
+  const json = v => () => Promise.resolve({ ok: true, json: () => Promise.resolve(v) });
+  bootTests.push(
+    boot(json(data)).then(({ calls }) => {
+      ok(calls.length === 1 && calls[0][0] === '/alarm.json' && calls[0][1].cache === 'no-cache', 'boot: fetches /alarm.json once, revalidating the cache (no stale alarm)');
+    }),
+    boot(json(data), { bare: true }).then(({ body, els }) => {
+      ok(body.attrs['data-alarm'] === 'ready' && els.alarmFeed.textContent !== '', 'boot: works without the timezone / updated elements');
+    }),
+    boot(json(null)).then(({ body, els }) => {
+      ok(body.attrs['data-alarm'] === 'error' && /could not load/.test(els.alarmFeed.textContent), 'boot: feed body "null" → error state, not silence');
+    }),
+    boot(json({ items: [] }), { Intl: { DateTimeFormat() { throw new Error('no Intl'); } } }).then(({ els }) => {
+      ok(els.alarmTz.textContent === 'UTC', 'boot: unknown viewer timezone is shown as UTC');
+    }),
+    boot(() => Promise.reject(new Error('offline'))).then(({ els }) => {
+      // BUG (latent until fixtures are pre-rendered): the catch branch clears only the feed.
+      known(/OLD FIXTURE/.test(els.alarmFixtures.textContent), 'boot: failed load also clears pre-rendered fixtures ("nothing is shown rather than something wrong")');
+    })
+  );
+}
+
+// --- language toggle: the document language follows ----------------------------------------
+if (langJs) {
+  let click;
+  const documentElement = { lang: 'en', setAttribute(k, v) { this[k] = v; } };
+  require('vm').runInNewContext(langJs, { document: { documentElement, body: { classList: classList(['en']) },
+    getElementById: () => ({ addEventListener(ev, fn) { if (ev === 'click') click = fn; } }) } });
+  click();
+  // BUG: <html lang> stays "en" in 繁中 mode: screen readers use the wrong voice, analytics always reports lang=en.
+  known(!/^zh/.test(documentElement.lang), 'language toggle updates <html lang> to zh');
+}
+
+// --- analytics: transport fallback, ids, buckets, opt-out in another tab ---------------------
+if (daJs) {
+  const vm = require('vm');
+  const run = opts => {
+    const posts = [], beacons = [], docH = {}, winH = {}, store = {};
+    const ctx = vm.createContext({});
+    const g = vm.runInContext('this', ctx);
+    const clock = { now: Date.UTC(2026, 0, 1) };
+    class FakeDate extends Date { constructor(...a) { super(...(a.length ? a : [clock.now])); } static now() { return clock.now; } }
+    let n = 0;
+    Object.assign(g, {
+      window: g, innerWidth: opts.width || 1280, doNotTrack: opts.winDnt || null, URL, JSON, Date: FakeDate,
+      localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
+      crypto: opts.noUuid ? {} : { randomUUID: () => 'uuid-' + (++n) },
+      addEventListener(ev, fn) { winH[ev] = fn; },
+      location: { pathname: '/', host: 'opent1.dawnstudio.app', origin: 'https://opent1.dawnstudio.app', href: 'https://opent1.dawnstudio.app/' },
+      document: { documentElement: { lang: 'en' }, visibilityState: 'visible', addEventListener(ev, fn) { docH[ev] = fn; } },
+      navigator: opts.beacon ? { sendBeacon: (u, b) => { beacons.push(b); return opts.beacon(); } } : {},
+      Blob: function (parts) { this.text = parts.join(''); },
+      fetch: (url, init) => { posts.push({ url, init }); return opts.fetch ? opts.fetch() : Promise.resolve(); },
+      setInterval: () => 1, clearInterval() {}
+    });
+    vm.runInContext(daJs, ctx);
+    const events = () => posts.flatMap(p => JSON.parse(p.init.body).batch);
+    return { DA: g.DA, store, clock, winH, docH, posts, beacons, events };
+  };
+  [['missing', undefined], ['refused', () => false], ['throwing', () => { throw new Error('blocked'); }]].forEach(([name, beacon]) => {
+    const r = run({ beacon });
+    r.DA.flush();
+    ok(r.posts.length === 1 && r.posts[0].url === 'https://us.i.posthog.com/batch/' && r.posts[0].init.method === 'POST' && r.posts[0].init.keepalive === true &&
+      r.events().map(e => e.event).join() === 'session_start,pageview', 'analytics: sendBeacon ' + name + ' → same batch goes out once by keepalive fetch');
+  });
+  {
+    const r = run({ beacon: () => true });
+    r.DA.flush();
+    ok(r.beacons.length === 1 && r.posts.length === 0, 'analytics: accepted beacon is not sent again by fetch (no double count)');
+  }
+  {
+    let threw = false;
+    try { run({ fetch: () => { throw new Error('blocked'); } }).DA.flush(); } catch (e) { threw = true; }
+    ok(!threw, 'analytics: a blocked fetch never throws into the page');
+  }
+  {
+    const r = run({ noUuid: true });
+    ok(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(r.store['dawn-anon-id']), 'analytics: without crypto.randomUUID the id is still a v4 UUID');
+  }
+  [[59, '<60'], [60, '60-300'], [300, '300-900'], [900, '>900']].forEach(([sec, want]) => {
+    const r = run({});
+    r.clock.now += sec * 1000;
+    r.winH.pagehide();
+    const end = r.events().find(e => e.event === 'session_end');
+    ok(end && end.properties.duration_bucket === want, 'analytics: ' + sec + 's session → bucket ' + want);
+  });
+  [[640, 'mobile'], [641, 'tablet'], [1024, 'tablet'], [1025, 'desktop']].forEach(([width, want]) => {
+    const r = run({ width });
+    r.DA.flush();
+    ok(r.events()[0].properties.platform === want, 'analytics: ' + width + 'px → ' + want);
+  });
+  {
+    const r = run({ winDnt: '1' });
+    r.DA.flush();
+    ok(r.posts.length === 0 && Object.keys(r.store).length === 0, 'analytics: window.doNotTrack also stops everything');
+  }
+  {
+    const r = run({});
+    r.DA.flush();
+    const before = r.posts.length;
+    r.store['dawn-analytics-off'] = '1'; // opted out in another tab
+    r.DA.track('x'); r.DA.flush();
+    r.winH.error({ message: 'boom', filename: '', lineno: 1, colno: 1 });
+    r.winH.pagehide();
+    ok(r.posts.length === before, 'analytics: opt-out in another tab stops this tab (events, errors, session_end)');
+  }
+  {
+    const r = run({});
+    r.DA.init({ game: 'other' });
+    r.DA.flush();
+    ok(r.events().filter(e => e.event === 'session_start').length === 1 && r.events().every(e => e.properties.game === 'opent1'),
+      'analytics: a second init is ignored (one session, slug kept)');
+    let threw = false;
+    try { r.docH.click({ target: { getAttribute: () => null, parentNode: null, closest: () => ({ href: 'https://[bad' }) } }); } catch (e) { threw = true; }
+    ok(!threw, 'analytics: clicking a malformed link does not throw');
+  }
+}
+
+// --- scripts/dawn-chrome.mjs: the CI guard must never pass silently ---------------------------
+// Offline: a preload replaces fetch with a canned component; the wrapper then runs it for real.
+{
+  const { spawnSync } = require('child_process');
+  const chrome = (cmd, component, status) => {
+    const preload = 'globalThis.fetch = async () => new Response(' + JSON.stringify(component) + ', { status: ' + (status || 200) + ' });';
+    return spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(preload), path.join(__dirname, 'scripts', 'dawn-chrome.mjs'), cmd],
+      { encoding: 'utf8', timeout: 20000 });
+  };
+  const good = chrome('check', 'console.log("dawn-chrome: OK " + process.argv.slice(2).join("|"))');
+  ok(good.status === 0 && good.stdout.trim() === 'dawn-chrome: OK check|' + __dirname, 'dawn-chrome: OK component → exit 0, given the command and repo root: ' + good.stdout + good.stderr);
+  const silent = chrome('check', '');
+  ok(silent.status === 1 && /did not run/.test(silent.stderr), 'dawn-chrome: component that says nothing fails the check');
+  ok(chrome('check', 'console.log("dawn-chrome: OK"); process.exit(3)').status === 3, 'dawn-chrome: component exit code is passed through');
+  const down = chrome('check', 'console.log("dawn-chrome: OK")', 503);
+  ok(down.status === 1 && /HTTP 503/.test(down.stderr), 'dawn-chrome: component not fetchable → check fails');
+}
+
 Promise.all(bootTests).then(() => {
   knownBugs.forEach(b => console.warn('KNOWN BUG (not fixed, not failed): ' + b));
   console.log((failed ? 'FAILED' : 'ok') + ' — ' + passed + ' passed, ' + failed + ' failed, ' + knownBugs.length + ' known bugs');
