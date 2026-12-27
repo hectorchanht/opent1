@@ -1,31 +1,33 @@
 # opent1
 
-OpenT1 — the T1 Alarm. Live at https://opent1.dawnstudio.app/
-A fan product; not affiliated with T1 Entertainment & Sports.
+**[繁體中文](README.md) | [English](README.en.md)**
 
-## Files
-- `index.html` — the page (EN / 繁中).
-- `alarm.js` — Alarm core: reads `alarm.json`, filters it, renders it. No build, no dependencies.
-- `alarm.json` — the feed. `items` (news / milestones) and `fixtures` (matches).
-- `test.js` — `node test.js`. Must pass before any deploy (CI runs it on every push).
+OpenT1，即 T1 Alarm。網站：https://opent1.dawnstudio.app/
+此為粉絲製作的產品，與 T1 Entertainment & Sports 並無關係。
 
-## Rules the tests enforce
-- Only T1 and Faker (`topic` is `t1` or `faker`).
-- Every item has one truth label: `official` / `rumour` / `unverified` (官方 / 傳聞 / 未證實).
-- `official` only when `source` is an official T1 or Riot host or account (see `OFFICIAL_HOSTS` in `alarm.js`).
-  An item claiming official from any other source is dropped, never shown.
-- Fixtures are never invented: each needs an official `source` and a `start` with a timezone.
-  With no fixtures the page says 準備中 / in preparation.
-- Times are shown in the viewer's own timezone.
+## 檔案
+- `index.html` — 頁面（EN / 繁中）。
+- `alarm.js` — Alarm 核心：讀取 `alarm.json`，篩選後 render。無須 build，亦無 dependency。
+- `alarm.json` — feed。`items`（新聞 / 里程碑）及 `fixtures`（賽事）。
+- `test.js` — `node test.js`。每次 deploy 之前必須通過（CI 於每次 push 執行）。
 
-## Adding to the feed
-Item: `{ "id", "topic": "t1"|"faker", "label", "date": "YYYY-MM-DD" or ISO time with zone, "title": { "en", "zh" }, "source": "https://..." }`
-Fixture: `{ "start": "2027-01-15T08:00:00Z", "opponent", "event", "source": "https://lolesports.com/...", "result": "2-1" (optional) }`
-Then `node test.js`, commit, push, deploy.
+## Tests 強制執行的規則
+- 只收 T1 及 Faker（`topic` 為 `t1` 或 `faker`）。
+- 每個 item 有且只有一個真確度標籤：`official` / `rumour` / `unverified`（官方 / 傳聞 / 未證實）。
+- `source` 屬 T1 或 Riot 官方 host 或帳號，方可標為 `official`（見 `alarm.js` 的 `OFFICIAL_HOSTS`）。
+  item 自稱 official 而來源不符，一律剔除，永不顯示。
+- 賽事絕不虛構：每場均須有官方 `source`，以及帶 timezone 的 `start`。
+  沒有賽事時，頁面顯示「準備中 / in preparation」。
+- 時間以瀏覽者自身的 timezone 顯示。
 
-## Forum (應援區)
-OpenT1 runs no forum of its own. The 應援區 is the room `opent1` on OpenQ, Dawn's shared forum
-(https://openq.dawnstudio.app/opent1 — one Dawn account, sign-in optional; OpenQ's rules apply).
-Each officially sourced fixture links a match-day thread `opent1-YYYYMMDD-<opponent>` (date in UTC, so
-every timezone lands in one room). Forum posts are fan talk and never carry a truth label.
-`FORUM_ORIGIN` / `FORUM_ROOM` in `alarm.js` are the one place these live; `test.js` pins them.
+## 新增 feed 內容
+Item：`{ "id", "topic": "t1"|"faker", "label", "date": "YYYY-MM-DD" or ISO time with zone, "title": { "en", "zh" }, "source": "https://..." }`
+Fixture：`{ "start": "2027-01-15T08:00:00Z", "opponent", "event", "source": "https://lolesports.com/...", "result": "2-1" (optional) }`
+其後執行 `node test.js`，再 commit、push、deploy。
+
+## 論壇（應援區）
+OpenT1 不自設論壇。應援區是 OpenQ 上的 `opent1` 房間；OpenQ 是 Dawn 的共用論壇
+（https://openq.dawnstudio.app/opent1 — 使用同一個 Dawn 帳號，可選擇是否登入；須遵守 OpenQ 的規則）。
+每場有官方來源的賽事均連結至比賽日討論串 `opent1-YYYYMMDD-<opponent>`（日期以 UTC 計算，
+故各 timezone 的人均進入同一房間）。論壇帖文屬粉絲言論，永不帶真確度標籤。
+`alarm.js` 的 `FORUM_ORIGIN` / `FORUM_ROOM` 是這些設定的唯一所在；`test.js` 將其鎖定。
