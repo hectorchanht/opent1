@@ -862,6 +862,7 @@ if (daJs) {
       ok(r.res.headers.get('cache-control') === 'no-store' && r.res.headers.get('x-content-type-options') === 'nosniff' && /^text\/html/.test(r.res.headers.get('content-type')),
         'publish: 404 is HTML, nosniff and not cached (a file published later is seen at once)');
     }),
+    call(M, O + '/test.js').then(r => ok(r.res.headers.get('referrer-policy') === 'strict-origin-when-cross-origin', 'publish: the 404 page does not leak full URLs as referrer')),
     call(M, O + '/test.js', 'HEAD').then(r => ok(r.res.status === 404 && r.body === '', 'publish: HEAD on a repo file → 404 with no body')),
     call(M, O + '/test.js', 'POST').then(r => ok(r.res.status === 404 && r.nexts === 0, 'publish: POST does not bypass the allowlist')),
     call(M, O + '/index.html').then(r => ok(r.res === r.served && r.nexts === 1 && r.asked.length === 0, 'publish: public spelling is passed through to Pages untouched')),
@@ -886,6 +887,182 @@ ok(A.viewerZone() === (Intl.DateTimeFormat().resolvedOptions().timeZone || ''), 
   try { require('vm').runInNewContext(src, { document, fetch: () => { fetched++; return new Promise(() => {}); }, Intl, Date, Promise, console }); } catch (e) { threw = true; }
   ok(!threw && fetched === 0, 'boot: page with only #' + only + ' does nothing and does not throw');
 });
+
+// ==== coverage gap 2026-12-29: survivors of a 502-mutant run (.planning/audits/coverage-2026-12-29.md) ====
+// --- the allowlist behind the Official label, pinned entry by entry -------------------------
+{
+  const list = name => (new RegExp('var ' + name + ' = \\[([\\s\\S]*?)\\]').exec(src)[1].match(/'[^']+'/g) || []).map(s => s.slice(1, -1));
+  const HOSTS = ['t1.gg', 'lolesports.com', 'leagueoflegends.com', 'riotgames.com'];
+  const ACCOUNTS = ['x.com/t1lol', 'twitter.com/t1lol', 'x.com/faker', 'twitter.com/faker', 'x.com/lck', 'twitter.com/lck',
+    'x.com/lolesports', 'twitter.com/lolesports', 'youtube.com/@t1lol', 'instagram.com/t1lol', 'instagram.com/faker'];
+  ok(list('OFFICIAL_HOSTS').join() === HOSTS.join() && list('OFFICIAL_ACCOUNTS').join() === ACCOUNTS.join(),
+    'official allowlist is exactly the reviewed hosts and accounts (a change here must be deliberate)');
+  HOSTS.concat(ACCOUNTS).forEach(h => ok(A.isOfficialSource('https://' + h) && A.isOfficialSource('https://www.' + h + '/p/1'), 'official source accepted: ' + h));
+}
+
+// --- each rule names what is wrong (this text is what an editor of alarm.json sees) ----------
+{
+  const fx = { start: '2027-01-15T08:00:00Z', opponent: 'GEN', event: 'LCK', source: 'https://lolesports.com/s' };
+  [[A.itemProblems, good, [[null, /object/], [{ topic: 'geng' }, /topic/], [{ label: 'x' }, /label must/], [{ date: 'x' }, /date.*ISO 8601/], [{ title: null }, /title.*en.*zh/],
+    [{ label: 'rumour', source: 'x' }, /https/], [{ source: 'https://a.example/' }, /official source/]]],
+  [A.fixtureProblems, fx, [[null, /object/], [{ start: 'x' }, /start.*zone/], [{ opponent: '' }, /opponent/], [{ event: '' }, /event/], [{ source: 'x' }, /official source/], [{ result: 'x' }, /result.*2-1/]]]
+  ].forEach(([check, base, cases]) => cases.forEach(([bad, re]) => {
+    const p = check(bad && Object.assign({}, base, bad));
+    ok(p.length === 1 && re.test(p[0]), 'one clear problem for ' + JSON.stringify(bad) + ': ' + p.join('; '));
+  }));
+}
+
+// --- exact markup: classes carry the truth-label styling, data-en/data-zh carry the language --
+{
+  const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const toHtml = n => {
+    if (!n.tag) return esc(n.textContent);
+    const at = [['class', n.className], ...Object.entries(n.attrs), ['href', n.href], ['rel', n.rel], ['target', n.target]]
+      .filter(([k, v]) => v || k in n.attrs).map(([k, v]) => ' ' + k + '="' + v + '"').join('');
+    return '<' + n.tag + at + '>' + esc(n._text) + n.children.map(toHtml).join('') + '</' + n.tag + '>';
+  };
+  const inside = n => n.children.map(toHtml).join('');
+  const feed = node('div'), fix = node('div');
+  A.renderInto(doc, feed, fix, data, 'UTC');
+  [['alarmFeed', feed], ['alarmFixtures', fix]].forEach(([id, n]) => {
+    const m = new RegExp('<div id="' + id + '">([\\s\\S]*?)</div>').exec(html);
+    ok(m && m[1] === inside(n), 'pre-rendered #' + id + ' is the exact live markup (source links, classes, languages), not only the same text');
+  });
+  const bi = (en, zh) => '<span data-en="">' + en + '</span><span data-zh="">' + zh + '</span>';
+  const f = node('div'), x = node('div');
+  A.renderInto(doc, f, x, { fixtures: [{ start: '2027-01-15T15:00:00Z', opponent: 'GEN', event: 'LCK Cup', source: 'https://lolesports.com/s', result: '2-1' }] }, 'Asia/Seoul');
+  ok(inside(x) === '<ul class="fixtures"><li class="fixture"><span class="fx-time">16 Jan 2027, 00:00 GMT+9</span><span class="fx-vs">T1 vs GEN · 2-1</span><span class="fx-event">LCK Cup</span>' +
+    '<a class="src" href="https://lolesports.com/s" rel="noopener" target="_blank">lolesports.com</a>' +
+    '<a class="src thread" href="https://openq.dawnstudio.app/opent1-20270115-gen" rel="noopener" target="_blank">' + bi('Match thread', '賽日討論') + '</a></li></ul>',
+    'fixture row: time (midnight is 00:00 on the fan\'s own day), teams, event, source, thread: ' + inside(x));
+  ok(inside(f) === '<p class="pending">' + bi('Silence — nothing new from T1. That is the product working.', '靜默 — T1 暫時冇新嘢。靜默就係產品運作緊。') + '</p>', 'silence message is whole, in both languages');
+
+  // Chips: the wording and style of each label, in alarm.js and in the page legend and CSS.
+  const css = html.match(/<style>([\s\S]*?)<\/style>/)[1];
+  [['official', 'Official', '官方'], ['rumour', 'Rumour', '傳聞'], ['unverified', 'Unverified', '未證實']].forEach(([k, en, zh]) => {
+    const L = A.LABELS[k];
+    ok(L.en === en && L.zh === zh && L.cls === 'lbl-' + k, 'label "' + k + '" reads ' + en + ' / ' + zh);
+    ok(html.includes('<span class="chip ' + L.cls + '"><span data-en>' + en + '</span><span data-zh>' + zh + '</span></span>'), 'page legend shows the ' + k + ' chip as alarm.js renders it');
+    ok(css.includes('.chip.' + L.cls + '{') && css.includes('.item.' + L.cls + '{'), 'CSS styles the ' + k + ' chip and row');
+  });
+  ok(Object.keys(A.LABELS).length === 3, 'there are exactly three truth labels');
+
+  // --- language switch: CSS shows one language, and every text has both ----------------------
+  ['body.en [data-zh],body.zh [data-en]{display:none}', 'span[data-en],span[data-zh]{display:none}', 'body.en span[data-en]{display:inline}', 'body.zh span[data-zh]{display:inline}']
+    .forEach(r => ok(css.includes(r), 'CSS language switch rule present: ' + r));
+  const markup = html.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '');
+  const langs = [...markup.matchAll(/<(p|span)\s(?:[^>]*\s)?data-(en|zh)(?:="")?>/g)].map(m => m[1] + m[2]);
+  ok(langs.length > 40 && langs.length % 2 === 0 && langs.every((l, i) => l === langs[i - i % 2].slice(0, -2) + (i % 2 ? 'zh' : 'en')),
+    'every EN text on the page is followed by its 繁中 text (' + langs.length + ' found)');
+  const ids = [...markup.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+  ok(new Set(ids).size === ids.length, 'page ids are unique (a second #alarmFeed would stay stale): ' + ids.join(' '));
+  const unsafe = (markup.match(/<a\b[^>]*target="_blank"[^>]*>/g) || []).filter(a => !/rel="[^"]*noopener/.test(a));
+  ok(unsafe.length === 0, 'every new-tab link on the page has rel=noopener: ' + unsafe.join(' '));
+
+  // BUG: renderInto always formats with 'en', so formatLocal's zh branch is never used on the page.
+  known(all(x, n => n.className === 'fx-time').every(n => !/月/.test(n.textContent)), '繁中 mode shows fixture times in Chinese (page only ever renders the English form)');
+  // BUG: same gap as the whitespace-only title: the row would read "T1 vs   ".
+  known(A.fixtureProblems({ start: '2027-01-15T08:00:00Z', opponent: '  ', event: ' ', source: 'https://lolesports.com/s' }).length === 0, 'whitespace-only opponent / event is rejected');
+  // BUG: the click handler looks for [data-cta]; nothing on the page has it, so cta_click never fires.
+  known(!/\sdata-cta="/.test(markup), 'the forum button carries data-cta, so cta_click can be recorded');
+}
+
+// --- the fan's own timezone, end to end: real process zone, real boot, no zone passed in -----
+{
+  const { spawnSync } = require('child_process');
+  const script = `
+    const fs = require('fs'), vm = require('vm');
+    const node = tag => ({ tag, children: [], _t: '', setAttribute() {}, appendChild(c) { this.children.push(c); },
+      set textContent(v) { this._t = v; this.children = []; }, get textContent() { return this._t + this.children.map(c => c.textContent).join(''); } });
+    const els = { alarmFeed: node(), alarmFixtures: node(), alarmTz: node() };
+    const document = { readyState: 'complete', body: node(), getElementById: id => els[id] || null, createElement: node, createTextNode: t => ({ textContent: t }) };
+    const feed = { items: [], fixtures: [{ start: '2027-01-15T08:00:00Z', opponent: 'GEN', event: 'LCK', source: 'https://lolesports.com/' }] };
+    vm.runInNewContext(fs.readFileSync('alarm.js', 'utf8'), { document, Intl, Date, Promise, fetch: () => Promise.resolve({ ok: true, json: () => feed }) });
+    setTimeout(() => console.log(els.alarmTz.textContent + '|' + els.alarmFixtures.textContent), 10);`;
+  [['Asia/Seoul', '17:00'], ['America/New_York', '03:00']].forEach(([tz, want]) => {
+    const r = spawnSync(process.execPath, ['-e', script], { cwd: __dirname, encoding: 'utf8', timeout: 20000, env: Object.assign({}, process.env, { TZ: tz }) });
+    ok(r.stdout.startsWith(tz + '|') && r.stdout.includes(want), 'boot in ' + tz + ': page names that zone and shows ' + want + ': ' + r.stdout + r.stderr);
+  });
+}
+
+// --- analytics: site config, timer, transport type, limits --------------------------------------
+if (daJs) {
+  const run = (over, edit) => {
+    const g = { innerWidth: 1280, URL, JSON, Date, Math, Error, sent: [], timers: [], docOn: {}, winOn: {}, store: {}, cleared: [] };
+    let n = 0;
+    Object.assign(g, {
+      window: g, crypto: { randomUUID: () => 'id-' + (++n) }, location: { pathname: '/', host: 'opent1.dawnstudio.app', origin: 'https://opent1.dawnstudio.app', href: 'https://opent1.dawnstudio.app/' },
+      localStorage: { getItem: k => (k in g.store ? g.store[k] : null), setItem: (k, v) => { g.store[k] = v; }, removeItem: k => { delete g.store[k]; } },
+      addEventListener(ev, fn) { g.winOn[ev] = fn; },
+      document: { documentElement: { lang: 'en' }, visibilityState: 'visible', addEventListener(ev, fn, capture) { g.docOn[ev] = fn; g.docOn[ev + ':capture'] = capture; } },
+      navigator: { sendBeacon: (u, b) => { g.sent.push(b); return true; } }, Blob: function (parts, o) { this.text = parts.join(''); this.type = o && o.type; },
+      fetch: (u, init) => { g.sent.push({ text: init.body, type: init.headers['Content-Type'] }); return Promise.resolve(); },
+      setInterval: (fn, ms) => { g.timers.push({ fn, ms }); return 77; }, clearInterval: id => { g.cleared.push(id); }
+    }, over);
+    require('vm').runInNewContext(edit ? edit(daJs) : daJs, g);
+    g.evs = () => g.sent.flatMap(b => JSON.parse(b.text).batch);
+    return g;
+  };
+  {
+    const g = run();
+    ok(g.timers.length === 1 && g.timers[0].ms === 5000 && g.sent.length === 0, 'analytics: one flush timer, every 5 s');
+    g.timers[0].fn(); g.timers[0].fn();
+    ok(g.sent.length === 1 && g.evs().length === 2, 'analytics: the timer sends what is queued, and nothing when the queue is empty');
+    ok(g.sent[0].type === 'application/json' && /^phc_\w{20,}$/.test(JSON.parse(g.sent[0].text).api_key), 'analytics: batch is typed JSON with the public client key (phc_), never a personal key');
+    const p = g.evs()[0].properties, ver = /\$lib_version: '([^']+)'/.exec(daJs);
+    ok(p.game_version === 'analytics-v1' && p.product_type === 'site' && p.$lib === 'dawn-analytics' && ver && /^\d+\.\d+\.\d+$/.test(p.$lib_version), 'analytics: events name the module, its version and the product type');
+    ok(g.docOn['click:capture'] === true, 'analytics: clicks are seen in the capture phase (a handler that stops the event cannot hide it)');
+    g.DA.track('later'); g.docOn.visibilitychange();
+    ok(g.sent.length === 1, 'analytics: a tab becoming visible does not flush');
+    let asked; g.docOn.click({ target: { closest: s => { asked = s; return null; } } });
+    ok(asked === 'a[href]', 'analytics: outbound looks for links that have an address');
+    const sid = p.session_id;
+    g.DA.resetId(); g.DA.track('fresh'); g.DA.flush();
+    const e = g.evs(), fresh = e.find(x => x.event === 'fresh'), later = e.find(x => x.event === 'later');
+    ok(later.distinct_id !== fresh.distinct_id && later.properties.session_id === sid && fresh.properties.session_id !== sid, 'analytics: resetId sends the queue under the old id, then starts a new session');
+    g.winOn.error({ message: 'x'.repeat(500), lineno: '9', colno: '9' });
+    const er = g.evs().find(x => x.event === 'error').properties;
+    ok(er.message.length === 200 && er.line === 0 && er.col === 0 && er.source === '', 'analytics errors: message capped at 200 characters, non-numeric line/col become 0');
+    g.winOn.unhandledrejection({ reason: { get name() { return 'E'; }, get message() { throw new Error('trap'); } } });
+    ok(g.evs().slice(-1)[0].properties.message === 'unreadable rejection', 'analytics errors: a rejection that cannot be read is still counted, and does not throw');
+    g.winOn.unhandledrejection({ reason: 'load of https://api.example/v1?token=abc failed' });
+    ok(g.evs().slice(-1)[0].properties.message === 'load of https://api.example/v1 failed', 'analytics errors: a string rejection keeps its text and the URL without its query');
+    g.DA.setOptOut(true);
+    ok(g.cleared.join() === '77', 'analytics: opt-out stops the flush timer');
+  }
+  {
+    const g = run({ navigator: {} });
+    g.DA.flush();
+    ok(g.sent.length === 1 && g.sent[0].type === 'application/json', 'analytics: the fetch fallback is typed JSON');
+  }
+  {
+    const g = run({}, s => s.replace(/var PH_KEY = '[^']*'/, "var PH_KEY = ''"));
+    g.DA.flush();
+    ok(g.sent.length === 0 && g.timers.length === 0 && Object.keys(g.store).length === 0, 'analytics: with no key the module is inert (nothing sent, timed or stored)');
+  }
+}
+
+// --- scripts/dawn-chrome.mjs: what it fetches, default command, no litter ---------------------------
+{
+  const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'opent1-test-'));
+  const preload = 'globalThis.fetch = async (u, o) => { console.log(u + " " + o.headers["cache-control"]); return new Response("console.log(\'dawn-chrome: OK \' + process.argv[2])"); };';
+  const r = require('child_process').spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(preload), path.join(__dirname, 'scripts', 'dawn-chrome.mjs')],
+    { encoding: 'utf8', timeout: 20000, env: Object.assign({}, process.env, { TMPDIR: tmp }) });
+  ok(r.status === 0 && r.stdout === 'https://dawnstudio.app/lib/dawn-chrome/v1/dawn-chrome.mjs no-cache\ndawn-chrome: OK check\n',
+    'dawn-chrome: fetches the shared v1 component uncached and runs "check" by default: ' + r.stdout + r.stderr);
+  ok(fs.readdirSync(tmp).filter(f => /^dawn-chrome-/.test(f)).length === 0, 'dawn-chrome: the downloaded component is deleted afterwards');
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+// --- the monitors themselves: a gate that no longer runs looks exactly like a green one ------------
+{
+  const wf = f => fs.readFileSync(path.join(__dirname, '.github', 'workflows', f), 'utf8').replace(/^\s*#.*$/gm, '');
+  const t = wf('test.yml'), s = wf('smoke.yml'), p = wf('dawn-publish.yml');
+  ok(/^on: \[push, pull_request\]$/m.test(t) && /run: node test\.js$/m.test(t) && /run: node scripts\/dawn-chrome\.mjs check$/m.test(t), 'CI: every push and PR runs test.js and the shared header/footer check');
+  ok(/schedule:\s+- cron: '\d+ \d+ \* \* \*'/.test(s) && /run: python3 \.smoke\/check-site\.py$/m.test(s), 'CI: the live site is smoke-checked daily, repo and live');
+  ok(/dawn-publish\.mjs" check \.$/m.test(p) && /dawn-publish\.mjs" live \. /.test(p), 'CI: the publish allowlist is checked in the repo and on the live site');
+  ok(![t, s, p].some(w => /continue-on-error|\|\| true/.test(w)), 'CI: no gate is allowed to fail quietly');
+}
 
 Promise.all(bootTests).then(() => {
   knownBugs.forEach(b => console.warn('KNOWN BUG (not fixed, not failed): ' + b));
