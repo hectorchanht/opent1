@@ -448,6 +448,357 @@ if (daJs) {
   ok(!!pad && +pad[1] >= 4, 'chip has >= 4px vertical padding (impeccable cramped-padding; got ' + (pad && pad[1]) + 'px)');
 }
 
+// ==== coverage burn 2026-12-14: analytics privacy guardrails + error capture, feed integrity ====
+if (daJs) {
+  const vm = require('vm');
+  const ORIGIN = 'https://opent1.dawnstudio.app';
+  const runDA = opts => {
+    opts = opts || {};
+    const sent = [], docH = {}, winH = {}, store = {};
+    const ctx = vm.createContext({});
+    const g = vm.runInContext('this', ctx);
+    let n = 0;
+    Object.assign(g, {
+      window: g, innerWidth: opts.width || 1280, doNotTrack: null, URL, JSON, Math,
+      localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
+      crypto: { randomUUID: () => 'uuid-' + (++n) },
+      addEventListener(ev, fn) { (winH[ev] = winH[ev] || []).push(fn); },
+      location: { pathname: '/', search: '', host: 'opent1.dawnstudio.app', origin: ORIGIN, href: ORIGIN + '/' },
+      document: { documentElement: { lang: 'en' }, visibilityState: 'visible', cookie: '', addEventListener(ev, fn) { docH[ev] = fn; } },
+      navigator: { doNotTrack: null, sendBeacon: (url, blob) => { sent.push(JSON.parse(blob.text)); return true; } },
+      Blob: function (parts) { this.text = parts.join(''); },
+      fetch: () => Promise.resolve(),
+      setInterval: () => 1, clearInterval() {}
+    });
+    vm.runInContext(daJs, ctx);
+    const evs = () => sent.flatMap(s => s.batch);
+    const fire = (ev, arg) => (winH[ev] || []).forEach(fn => fn(arg));
+    return { DA: g.DA, g, docH, fire, evs, store };
+  };
+
+  // Guardrails on every event: no IP, no GeoIP, no person profile.
+  {
+    const r = runDA();
+    r.DA.track('probe', { $set: { email: 'a@b.co' }, $ip: '1.2.3.4', $process_person_profile: true, keep: 1 });
+    r.DA.flush();
+    const e = r.evs();
+    ok(e.length >= 3 && e.every(x => x.properties.$ip === '0.0.0.0' && x.properties.$geoip_disable === true && x.properties.$process_person_profile === false),
+      'analytics guardrail: every event has $ip=0.0.0.0, $geoip_disable, no person profile');
+    const probe = e.find(x => x.event === 'probe');
+    ok(probe && !('$set' in probe.properties) && probe.properties.keep === 1, 'analytics guardrail: caller $-props dropped ($set smuggling blocked), plain props kept');
+    ok(!/a@b\.co|1\.2\.3\.4/.test(JSON.stringify(e)), 'analytics guardrail: smuggled email / IP never sent');
+    const pv = e.find(x => x.event === 'pageview');
+    ok(pv && pv.properties.page === '/' && pv.properties.game === 'opent1' && pv.properties.product_type === 'site', 'analytics: pageview carries page path + opent1 site slug');
+  }
+
+  // Error capture: scrubbed, deduped, capped.
+  {
+    const r = runDA();
+    r.fire('error', { message: 'x', error: new Error('failed for bob@example.com order 1234567 at https://api.example/p?token=abc'),
+      filename: ORIGIN + '/alarm.js?v=secret#frag', lineno: 3, colno: 4 });
+    const err = r.evs().filter(x => x.event === 'error');
+    ok(err.length === 1, 'analytics errors: uncaught error sent at once as one error event');
+    const p = err[0] ? err[0].properties : {};
+    ok(!/bob@example|1234567|token=abc|secret|frag/.test(JSON.stringify(p)), 'analytics errors: email, long number, URL query and file query scrubbed');
+    ok(/\[email\]/.test(p.message) && /#/.test(p.message) && p.source === '/alarm.js' && p.line === 3 && p.col === 4,
+      'analytics errors: same-origin source is the bare path, line/col kept');
+    r.fire('error', { message: 'JSON.parse: unexpected "my password"', filename: 'https://cdn.example/lib.js?k=1', lineno: 1, colno: 1 });
+    const e2 = r.evs().filter(x => x.event === 'error')[1];
+    ok(e2 && !/password/.test(e2.properties.message) && e2.properties.source === 'https://cdn.example/lib.js',
+      'analytics errors: quoted user text stripped; cross-origin source is origin+path only');
+    r.fire('error', { message: 'JSON.parse: unexpected "my password"', filename: 'https://cdn.example/lib.js?k=1', lineno: 1, colno: 1 });
+    ok(r.evs().filter(x => x.event === 'error').length === 2, 'analytics errors: same error sent once');
+    r.fire('error', { type: 'error' }); // bare Event: failed <img>/<script> load
+    ok(r.evs().filter(x => x.event === 'error').length === 2, 'analytics errors: resource-load Event (no message) is not a JS error');
+    for (let i = 0; i < 6; i++) r.fire('error', { message: 'boom ' + i, filename: ORIGIN + '/a.js', lineno: i, colno: 0 });
+    ok(r.evs().filter(x => x.event === 'error').length === 5, 'analytics errors: at most 5 error events per page load');
+  }
+  {
+    const r = runDA();
+    r.fire('unhandledrejection', { reason: new TypeError('x is undefined') });
+    r.fire('unhandledrejection', { reason: 42 });
+    const rj = r.evs().filter(x => x.event === 'error').map(x => x.properties);
+    ok(rj.length === 2 && rj.every(p => p.error_kind === 'rejection') && rj[0].message === 'TypeError: x is undefined' && rj[1].message === 'non-error rejection',
+      'analytics errors: unhandled rejections captured (Error name kept, non-error reason generic)');
+  }
+
+  // Batching, flush on hide, CTA, platform, resetId, session_end bucket.
+  {
+    const r = runDA({ width: 500 });
+    r.DA.flush();
+    const base = r.evs().length;
+    for (let i = 0; i < 10; i++) r.DA.track('t' + i);
+    ok(r.evs().length === base + 10, 'analytics: queue of 10 flushes on its own (no timer needed)');
+    r.DA.track('late');
+    r.g.document.visibilityState = 'hidden'; r.docH.visibilitychange();
+    ok(r.evs().some(x => x.event === 'late'), 'analytics: tab hidden → queued events flushed');
+    ok(r.evs().every(x => x.properties.platform === 'mobile'), 'analytics: 500px wide → platform=mobile');
+    const ctaEl = { getAttribute: k => (k === 'data-cta' ? 'open-forum' : null), parentNode: null, closest: () => null };
+    r.docH.click({ target: { getAttribute: () => null, parentNode: ctaEl, closest: () => null } });
+    r.DA.flush();
+    const cta = r.evs().find(x => x.event === 'cta_click');
+    ok(cta && cta.properties.cta_id === 'open-forum', 'analytics: click inside a [data-cta] element records its cta_id');
+    const oldId = r.store['dawn-anon-id'];
+    const newId = r.DA.resetId();
+    r.DA.track('after-reset'); r.DA.flush();
+    const ar = r.evs().find(x => x.event === 'after-reset');
+    ok(newId && newId !== oldId && r.store['dawn-anon-id'] === newId && ar.distinct_id === newId, 'analytics: resetId swaps in a fresh id used from then on');
+    r.fire('pagehide');
+    const end = r.evs().find(x => x.event === 'session_end');
+    ok(end && end.properties.duration_bucket === '<60', 'analytics: session_end carries a duration_bucket');
+    r.DA.setOptOut(true);
+    ok(r.DA.resetId() === '' && !('dawn-anon-id' in r.store), 'analytics: resetId while opted out returns "" and stores no id');
+  }
+}
+
+// --- shipped feed integrity -------------------------------------------------------
+{
+  const ids = data.items.map(it => it.id);
+  ok(ids.every(id => typeof id === 'string' && id) && new Set(ids).size === ids.length, 'alarm.json item ids present and unique');
+  ok(data.items.every(it => it.date.slice(0, 10) <= data.updated.slice(0, 10)), 'alarm.json has no item dated after its "updated" date');
+  const fxResults = data.fixtures.filter(f => f.result != null);
+  ok(fxResults.every(f => Date.parse(f.start) <= Date.parse(data.updated) + 86400000), 'alarm.json: only past fixtures carry a result');
+}
+
+// --- 404 page -------------------------------------------------------------------
+{
+  const p404 = fs.readFileSync(path.join(__dirname, '404.html'), 'utf8');
+  ok(/<meta name="robots" content="noindex">/.test(p404), '404: noindex (not crawled as a real page)');
+  ok(/<a href="\/">/.test(p404) && /找不到/.test(p404) && /not here/.test(p404), '404: EN + 繁中 message with a link home');
+}
+
+// ==== coverage burn 2026-12-14 (b): render contract, match rooms, feed ids ==========
+// --- every truth label renders as a bilingual chip with its own class ---------------
+{
+  const mk = (label, topic, src) => ({ topic, label, date: '2026-01-10', title: { en: 'T-' + label, zh: '題-' + label }, source: src });
+  const f = node('div'), x = node('div');
+  A.renderInto(doc, f, x, { items: [
+    mk('official', 't1', 'https://t1.gg/n/1'), mk('rumour', 'faker', 'https://reddit.com/r/x'), mk('unverified', 't1', 'https://example.com/y')
+  ] }, 'UTC');
+  const lis = all(f, n => n.tag === 'li');
+  ['official', 'rumour', 'unverified'].forEach(lbl => {
+    const li = lis.find(n => n.attrs['data-label'] === lbl);
+    const chip = li && li.children.find(c => /\bchip\b/.test(c.className) && !/topic-faker/.test(c.className));
+    ok(!!chip && chip.className === 'chip ' + A.LABELS[lbl].cls && chip.textContent === A.LABELS[lbl].en + A.LABELS[lbl].zh,
+      'label chip "' + lbl + '" shows EN + 繁中 text and its own class');
+  });
+  const fakerChips = all(f, n => /topic-faker/.test(n.className));
+  ok(fakerChips.length === 1 && lis.find(n => n.attrs['data-label'] === 'rumour').children.includes(fakerChips[0]),
+    'Faker topic chip only on the faker item');
+}
+
+// --- renderInto twice: second render replaces, never duplicates ----------------------
+{
+  const f = node('div'), x = node('div');
+  const feed = { items: [good], fixtures: [{ start: '2027-01-15T08:00:00Z', opponent: 'GEN', event: 'LCK', source: 'https://lolesports.com/s' }] };
+  A.renderInto(doc, f, x, feed, 'UTC');
+  A.renderInto(doc, f, x, feed, 'UTC');
+  ok(all(f, n => n.tag === 'li').length === 1 && all(x, n => n.tag === 'li').length === 1, 're-render does not duplicate items or fixtures');
+  A.renderInto(doc, f, x, {}, 'UTC');
+  ok(all(f, n => n.tag === 'li').length === 0 && /靜默/.test(f.textContent) && /準備中/.test(x.textContent),
+    're-render with an empty feed clears old items (no stale alarm left on screen)');
+}
+
+// --- match rooms: dated in UTC, non-Latin opponent gets no thread -------------------
+ok(A.matchRoom({ start: '2027-01-16T01:00:00+09:00', opponent: 'GEN' }) === 'opent1-20270115-gen',
+  'match room is dated in UTC, not the Seoul local date (same room for every fan)');
+ok(A.matchRoom({ start: '2027-01-16T04:30:00Z', opponent: '젠지' }) === '', 'opponent with no Latin letters → no room (never "opent1-2027…-")');
+{
+  const f = node('div'), x = node('div');
+  A.renderInto(doc, f, x, { fixtures: [{ start: '2027-01-16T04:30:00Z', opponent: '젠지', event: 'LCK', source: 'https://lolesports.com/s' }] }, 'UTC');
+  ok(all(x, n => n.tag === 'li').length === 1 && all(x, n => /thread/.test(n.className)).length === 0,
+    'fixture with a non-Latin opponent is still shown, just without a match-thread link');
+}
+ok(A.forumUrl('a b/c') === A.FORUM_ORIGIN + '/a%20b%2Fc', 'forumUrl encodes the room as one URL segment');
+
+// --- ordering: a timed item later the same day beats the date-only one ---------------
+{
+  const v = A.prepare({ items: [
+    Object.assign({}, good, { date: '2026-01-10', title: { en: 'day', zh: '日' } }),
+    Object.assign({}, good, { date: '2026-01-10T12:00:00+09:00', title: { en: 'timed', zh: '時' } })
+  ] });
+  ok(v.items.map(i => i.title.en).join() === 'timed,day', 'same-day timed item sorts above the date-only item');
+}
+
+// --- blank-looking titles --------------------------------------------------------------
+known(A.itemProblems(Object.assign({}, good, { title: { en: '   ', zh: '　' } })).length === 0,
+  'whitespace-only title passes itemProblems (an Official chip over a blank headline)');
+
+// --- shipped feed: ids unique, sources official where labelled ---------------------------
+{
+  const ids = data.items.map(it => it.id).filter(Boolean);
+  ok(ids.length === data.items.length && new Set(ids).size === ids.length, 'alarm.json: every item has a unique id');
+}
+
+// ==== coverage burn 2026-12-21: truth-label bypasses, boot failure, analytics transport, CI chrome guard ====
+// --- "official" must not be reachable from a non-official source ----------------------
+{
+  const leak = { topic: 't1', date: '2026-01-10', title: { en: 'LEAK', zh: '假' } };
+  // BUG: LABELS.hasOwnProperty(['official']) coerces to 'official', but the source check uses ===, so
+  // a feed item with "label": ["official"] skips it and is rendered with the Official chip.
+  const arr = Object.assign({}, leak, { label: ['official'], source: 'https://leaks.example/x' });
+  const f = node('div');
+  A.renderInto(doc, f, node('div'), { items: [arr] }, 'UTC');
+  known(all(f, n => /\bchip lbl-official\b/.test(n.className || '')).length > 0,
+    'array label ["official"] from a non-official source is rejected, not shown with the Official chip');
+  // BUG: the account check reads the raw first path segment; browsers resolve "..", so the link
+  // passes as x.com/t1lol but opens x.com/leaker.
+  ['https://x.com/t1lol/../leaker/status/1', 'https://x.com/t1lol/%2e%2e/leaker/status/1'].forEach(u => {
+    ok(new URL(u).pathname === '/leaker/status/1', 'premise: browser opens another account for ' + u);
+    known(A.isOfficialSource(u), 'dot-segment path to another account is not official: ' + u);
+  });
+  ok(!A.isOfficialSource('https://x.com/leaker/t1lol') && !A.isOfficialSource('https://x.com/leaker?u=/t1lol') && !A.isOfficialSource('https://x.com/#/t1lol'),
+    'official account name later in the path, query or fragment does not count');
+  ok(!A.isOfficialSource('https://t1.gg\\@evil.example/') && !A.isOfficialSource(' https://t1.gg/'), 'backslash / leading-space URL tricks are not official');
+}
+
+// --- boot: failure and missing optional parts --------------------------------------------
+{
+  const vm = require('vm');
+  const boot = (fetchImpl, opts) => {
+    const els = { alarmFeed: node('div'), alarmFixtures: node('div') };
+    if (!(opts && opts.bare)) Object.assign(els, { alarmTz: node('b'), alarmUpdated: node('span') });
+    els.alarmFixtures.appendChild(node('p')).textContent = 'OLD FIXTURE';
+    const body = node('body'), calls = [];
+    const document = Object.assign({}, doc, { readyState: 'complete', body, getElementById: id => els[id] || null, addEventListener() {} });
+    vm.runInNewContext(src, { document, fetch: (...a) => { calls.push(a); return fetchImpl(); }, Intl: (opts && opts.Intl) || Intl, Date, Promise, console });
+    return new Promise(r => setTimeout(r, 10)).then(() => ({ els, body, calls }));
+  };
+  const json = v => () => Promise.resolve({ ok: true, json: () => Promise.resolve(v) });
+  bootTests.push(
+    boot(json(data)).then(({ calls }) => {
+      ok(calls.length === 1 && calls[0][0] === '/alarm.json' && calls[0][1].cache === 'no-cache', 'boot: fetches /alarm.json once, revalidating the cache (no stale alarm)');
+    }),
+    boot(json(data), { bare: true }).then(({ body, els }) => {
+      ok(body.attrs['data-alarm'] === 'ready' && els.alarmFeed.textContent !== '', 'boot: works without the timezone / updated elements');
+    }),
+    boot(json(null)).then(({ body, els }) => {
+      ok(body.attrs['data-alarm'] === 'error' && /could not load/.test(els.alarmFeed.textContent), 'boot: feed body "null" → error state, not silence');
+    }),
+    boot(json({ items: [] }), { Intl: { DateTimeFormat() { throw new Error('no Intl'); } } }).then(({ els }) => {
+      ok(els.alarmTz.textContent === 'UTC', 'boot: unknown viewer timezone is shown as UTC');
+    }),
+    boot(() => Promise.reject(new Error('offline'))).then(({ els }) => {
+      // BUG (latent until fixtures are pre-rendered): the catch branch clears only the feed.
+      known(/OLD FIXTURE/.test(els.alarmFixtures.textContent), 'boot: failed load also clears pre-rendered fixtures ("nothing is shown rather than something wrong")');
+    })
+  );
+}
+
+// --- language toggle: the document language follows ----------------------------------------
+if (langJs) {
+  let click;
+  const documentElement = { lang: 'en', setAttribute(k, v) { this[k] = v; } };
+  require('vm').runInNewContext(langJs, { document: { documentElement, body: { classList: classList(['en']) },
+    getElementById: () => ({ addEventListener(ev, fn) { if (ev === 'click') click = fn; } }) } });
+  click();
+  // BUG: <html lang> stays "en" in 繁中 mode: screen readers use the wrong voice, analytics always reports lang=en.
+  known(!/^zh/.test(documentElement.lang), 'language toggle updates <html lang> to zh');
+}
+
+// --- analytics: transport fallback, ids, buckets, opt-out in another tab ---------------------
+if (daJs) {
+  const vm = require('vm');
+  const run = opts => {
+    const posts = [], beacons = [], docH = {}, winH = {}, store = {};
+    const ctx = vm.createContext({});
+    const g = vm.runInContext('this', ctx);
+    const clock = { now: Date.UTC(2026, 0, 1) };
+    class FakeDate extends Date { constructor(...a) { super(...(a.length ? a : [clock.now])); } static now() { return clock.now; } }
+    let n = 0;
+    Object.assign(g, {
+      window: g, innerWidth: opts.width || 1280, doNotTrack: opts.winDnt || null, URL, JSON, Date: FakeDate,
+      localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
+      crypto: opts.noUuid ? {} : { randomUUID: () => 'uuid-' + (++n) },
+      addEventListener(ev, fn) { winH[ev] = fn; },
+      location: { pathname: '/', host: 'opent1.dawnstudio.app', origin: 'https://opent1.dawnstudio.app', href: 'https://opent1.dawnstudio.app/' },
+      document: { documentElement: { lang: 'en' }, visibilityState: 'visible', addEventListener(ev, fn) { docH[ev] = fn; } },
+      navigator: opts.beacon ? { sendBeacon: (u, b) => { beacons.push(b); return opts.beacon(); } } : {},
+      Blob: function (parts) { this.text = parts.join(''); },
+      fetch: (url, init) => { posts.push({ url, init }); return opts.fetch ? opts.fetch() : Promise.resolve(); },
+      setInterval: () => 1, clearInterval() {}
+    });
+    vm.runInContext(daJs, ctx);
+    const events = () => posts.flatMap(p => JSON.parse(p.init.body).batch);
+    return { DA: g.DA, store, clock, winH, docH, posts, beacons, events };
+  };
+  [['missing', undefined], ['refused', () => false], ['throwing', () => { throw new Error('blocked'); }]].forEach(([name, beacon]) => {
+    const r = run({ beacon });
+    r.DA.flush();
+    ok(r.posts.length === 1 && r.posts[0].url === 'https://us.i.posthog.com/batch/' && r.posts[0].init.method === 'POST' && r.posts[0].init.keepalive === true &&
+      r.events().map(e => e.event).join() === 'session_start,pageview', 'analytics: sendBeacon ' + name + ' → same batch goes out once by keepalive fetch');
+  });
+  {
+    const r = run({ beacon: () => true });
+    r.DA.flush();
+    ok(r.beacons.length === 1 && r.posts.length === 0, 'analytics: accepted beacon is not sent again by fetch (no double count)');
+  }
+  {
+    let threw = false;
+    try { run({ fetch: () => { throw new Error('blocked'); } }).DA.flush(); } catch (e) { threw = true; }
+    ok(!threw, 'analytics: a blocked fetch never throws into the page');
+  }
+  {
+    const r = run({ noUuid: true });
+    ok(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(r.store['dawn-anon-id']), 'analytics: without crypto.randomUUID the id is still a v4 UUID');
+  }
+  [[59, '<60'], [60, '60-300'], [300, '300-900'], [900, '>900']].forEach(([sec, want]) => {
+    const r = run({});
+    r.clock.now += sec * 1000;
+    r.winH.pagehide();
+    const end = r.events().find(e => e.event === 'session_end');
+    ok(end && end.properties.duration_bucket === want, 'analytics: ' + sec + 's session → bucket ' + want);
+  });
+  [[640, 'mobile'], [641, 'tablet'], [1024, 'tablet'], [1025, 'desktop']].forEach(([width, want]) => {
+    const r = run({ width });
+    r.DA.flush();
+    ok(r.events()[0].properties.platform === want, 'analytics: ' + width + 'px → ' + want);
+  });
+  {
+    const r = run({ winDnt: '1' });
+    r.DA.flush();
+    ok(r.posts.length === 0 && Object.keys(r.store).length === 0, 'analytics: window.doNotTrack also stops everything');
+  }
+  {
+    const r = run({});
+    r.DA.flush();
+    const before = r.posts.length;
+    r.store['dawn-analytics-off'] = '1'; // opted out in another tab
+    r.DA.track('x'); r.DA.flush();
+    r.winH.error({ message: 'boom', filename: '', lineno: 1, colno: 1 });
+    r.winH.pagehide();
+    ok(r.posts.length === before, 'analytics: opt-out in another tab stops this tab (events, errors, session_end)');
+  }
+  {
+    const r = run({});
+    r.DA.init({ game: 'other' });
+    r.DA.flush();
+    ok(r.events().filter(e => e.event === 'session_start').length === 1 && r.events().every(e => e.properties.game === 'opent1'),
+      'analytics: a second init is ignored (one session, slug kept)');
+    let threw = false;
+    try { r.docH.click({ target: { getAttribute: () => null, parentNode: null, closest: () => ({ href: 'https://[bad' }) } }); } catch (e) { threw = true; }
+    ok(!threw, 'analytics: clicking a malformed link does not throw');
+  }
+}
+
+// --- scripts/dawn-chrome.mjs: the CI guard must never pass silently ---------------------------
+// Offline: a preload replaces fetch with a canned component; the wrapper then runs it for real.
+{
+  const { spawnSync } = require('child_process');
+  const chrome = (cmd, component, status) => {
+    const preload = 'globalThis.fetch = async () => new Response(' + JSON.stringify(component) + ', { status: ' + (status || 200) + ' });';
+    return spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(preload), path.join(__dirname, 'scripts', 'dawn-chrome.mjs'), cmd],
+      { encoding: 'utf8', timeout: 20000 });
+  };
+  const good = chrome('check', 'console.log("dawn-chrome: OK " + process.argv.slice(2).join("|"))');
+  ok(good.status === 0 && good.stdout.trim() === 'dawn-chrome: OK check|' + __dirname, 'dawn-chrome: OK component → exit 0, given the command and repo root: ' + good.stdout + good.stderr);
+  const silent = chrome('check', '');
+  ok(silent.status === 1 && /did not run/.test(silent.stderr), 'dawn-chrome: component that says nothing fails the check');
+  ok(chrome('check', 'console.log("dawn-chrome: OK"); process.exit(3)').status === 3, 'dawn-chrome: component exit code is passed through');
+  const down = chrome('check', 'console.log("dawn-chrome: OK")', 503);
+  ok(down.status === 1 && /HTTP 503/.test(down.stderr), 'dawn-chrome: component not fetchable → check fails');
+}
+
 Promise.all(bootTests).then(() => {
   knownBugs.forEach(b => console.warn('KNOWN BUG (not fixed, not failed): ' + b));
   console.log((failed ? 'FAILED' : 'ok') + ' — ' + passed + ' passed, ' + failed + ' failed, ' + knownBugs.length + ' known bugs');
