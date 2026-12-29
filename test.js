@@ -799,6 +799,94 @@ if (daJs) {
   ok(down.status === 1 && /HTTP 503/.test(down.stderr), 'dawn-chrome: component not fetchable → check fails');
 }
 
+// ==== coverage burn 2026-12-28: publish allowlist (functions/_middleware.js + _routes.json), mutation survivors ====
+// Cloudflare Pages uploads every tracked file. A path in _routes.json "exclude" is served directly; every
+// other path runs the middleware. Too wide = repo files leak; too narrow = the Alarm itself answers 404.
+{
+  const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
+  const routes = JSON.parse(read('_routes.json')), config = JSON.parse(read('dawn-publish.json'));
+  const mwSrc = read('functions/_middleware.js');
+  // The JSON imports are bundler syntax plain Node refuses, so hand the two objects in.
+  const load = (r, c) => new Function('routes', 'config',
+    mwSrc.replace(/^import .*$/gm, '').replace(/^export (?=const|function|async)/gm, '') + '\nreturn { isPublic, publish, onRequest };')(r, c);
+  const M = load(routes, config);
+  ok(M.onRequest === M.publish, 'publish: the middleware is the handler Pages runs for every method');
+
+  // --- the allowlist against the real tree ---
+  const tracked = require('child_process').execFileSync('git', ['ls-files', '-z'], { cwd: __dirname, encoding: 'utf8' }).split('\0').filter(Boolean);
+  const repoOnly = tracked.filter(f => /^\.|\.md$|^(scripts|functions)\/|^(test\.js|_routes\.json|dawn-publish\.json)$/.test(f));
+  ok(repoOnly.length >= 8, 'publish: premise, the repo has repo-only files to protect (got ' + repoOnly.length + ')');
+  const leaked = repoOnly.filter(f => M.isPublic('/' + f));
+  ok(leaked.length === 0, 'publish: no repo-only file is on the allowlist: ' + leaked.join(', '));
+  ok(routes.include.join() === '/*', 'publish: the middleware covers every path that is not on the allowlist');
+  ok(routes.exclude.every(p => !p.includes('*')), 'publish: allowlist names single files, no wildcard that would open a folder');
+  const missing = routes.exclude.filter(p => !fs.existsSync(path.join(__dirname, p === '/' ? 'index.html' : p)) && !fs.existsSync(path.join(__dirname, p + '.html')));
+  ok(missing.length === 0, 'publish: every allowlisted path exists in the repo: ' + missing.join(', '));
+
+  // Everything the pages load from this site must be allowlisted, or it 404s in production only.
+  const own = new Set();
+  const addRef = u => { const x = new URL(u, 'https://opent1.dawnstudio.app/'); if (x.host === 'opent1.dawnstudio.app') own.add(x.pathname); };
+  [html, read('404.html')].forEach(h => {
+    const markup = h.replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/g, '$1');
+    for (const m of markup.matchAll(/<[a-z][^>]*?\s(?:src|href)="([^"#]+)"/g)) addRef(m[1]);
+    for (const m of markup.matchAll(/<meta [^>]*content="(https:\/\/[^"]+)"/g)) addRef(m[1]);
+  });
+  for (const m of src.matchAll(/fetch\('([^']+)'/g)) addRef(m[1]);
+  ok(['/', '/alarm.js', '/alarm.json', '/favicon.svg', '/og.png'].every(p => own.has(p)), 'publish: premise, page references were found: ' + [...own].join(' '));
+  const blocked = [...own].filter(p => !M.isPublic(p));
+  ok(blocked.length === 0, 'publish: every own-site file the pages use is published: ' + blocked.join(', '));
+
+  // --- path spellings ---
+  ['/', '/index.html', '/index', '/404.html', '/404/', '/alarm.json'].forEach(p => ok(M.isPublic(p), 'publish: ' + p + ' is public'));
+  ['/README.md', '/readme.md', '/test.js', '/.github/workflows/test.yml', '/functions/_middleware.js', '/scripts/dawn-chrome.mjs', '/_routes.json', '/.git/config',
+    '/alarm.json.bak', '/alarm.js/../test.js', '/x/alarm.json', '/test.js/index.html', '/%74est.js', '/ALARM.JSON', '/no-such-page'].forEach(p =>
+    ok(!M.isPublic(p), 'publish: ' + p + ' is not public'));
+  {
+    const W = load({ exclude: ['/img/*'] }, { functions: [] });
+    ok(W.isPublic('/img/a.png') && !W.isPublic('/imgs/a.png') && !W.isPublic('/x/img/a.png'), 'publish: a "/img/*" rule opens that folder only');
+  }
+
+  // --- responses ---
+  const call = (mw, url, method) => {
+    const asked = []; let nexts = 0;
+    const env = { ASSETS: { fetch: async u => { asked.push(String(u)); return new Response('NOT-FOUND-PAGE', { status: 200 }); } } };
+    const served = new Response('SITE FILE');
+    return mw.onRequest({ request: new Request(url, { method: method || 'GET' }), env, next: () => { nexts++; return served; } })
+      .then(async res => ({ res, served, asked, nexts, body: await res.text() }));
+  };
+  const O = 'https://opent1.dawnstudio.app';
+  bootTests.push(
+    call(M, O + '/README.md?x=/alarm.json').then(r => {
+      ok(r.res.status === 404 && r.body === 'NOT-FOUND-PAGE' && r.nexts === 0, 'publish: repo file → 404 with the not-found page, the file is never read (query cannot unlock it)');
+      ok(r.asked.join() === O + '/404', 'publish: the 404 body comes from /404 on the same origin');
+      ok(r.res.headers.get('cache-control') === 'no-store' && r.res.headers.get('x-content-type-options') === 'nosniff' && /^text\/html/.test(r.res.headers.get('content-type')),
+        'publish: 404 is HTML, nosniff and not cached (a file published later is seen at once)');
+    }),
+    call(M, O + '/test.js', 'HEAD').then(r => ok(r.res.status === 404 && r.body === '', 'publish: HEAD on a repo file → 404 with no body')),
+    call(M, O + '/test.js', 'POST').then(r => ok(r.res.status === 404 && r.nexts === 0, 'publish: POST does not bypass the allowlist')),
+    call(M, O + '/index.html').then(r => ok(r.res === r.served && r.nexts === 1 && r.asked.length === 0, 'publish: public spelling is passed through to Pages untouched')),
+    call(load(routes, { functions: ['/api/*'] }), O + '/api/x').then(r => ok(r.res === r.served, 'publish: a path in dawn-publish.json "functions" reaches its function')),
+    call(M, O + '/api/x').then(r => ok(r.res.status === 404, 'publish: an undeclared function path is 404'))
+  );
+}
+
+// --- alarm.js: behaviour a mutation run could break with every test still green ---------
+ok(['en', 'zh'].every(k => A.itemProblems(Object.assign({}, good, { title: Object.assign({}, good.title, { [k]: 42 }) })).length > 0), 'a non-string title in either language is rejected');
+ok(/月/.test(A.formatLocal('2027-01-15T08:00:00Z', 'zh', 'UTC')) && /Jan/.test(A.formatLocal('2027-01-15T08:00:00Z', 'en', 'UTC')), 'formatLocal: zh gives a Chinese date, en an English one');
+ok(A.viewerZone() === (Intl.DateTimeFormat().resolvedOptions().timeZone || ''), 'viewerZone is the zone the runtime reports, not blank');
+{
+  const x = node('div');
+  A.renderInto(doc, node('div'), x, { fixtures: [{ start: '2027-01-15T08:00:00Z', opponent: 'GEN', event: 'LCK', source: 'https://lolesports.com/s' }] }, 'UTC');
+  const t = all(x, n => /thread/.test(n.className))[0];
+  ok(t && t.rel === 'noopener' && t.target === '_blank', 'match-thread link opens a new tab without handing over window.opener');
+}
+['alarmFeed', 'alarmFixtures'].forEach(only => {
+  let fetched = 0, threw = false;
+  const document = Object.assign({}, doc, { readyState: 'complete', body: node('body'), getElementById: id => (id === only ? node('div') : null), addEventListener() {} });
+  try { require('vm').runInNewContext(src, { document, fetch: () => { fetched++; return new Promise(() => {}); }, Intl, Date, Promise, console }); } catch (e) { threw = true; }
+  ok(!threw && fetched === 0, 'boot: page with only #' + only + ' does nothing and does not throw');
+});
+
 Promise.all(bootTests).then(() => {
   knownBugs.forEach(b => console.warn('KNOWN BUG (not fixed, not failed): ' + b));
   console.log((failed ? 'FAILED' : 'ok') + ' — ' + passed + ' passed, ' + failed + ' failed, ' + knownBugs.length + ' known bugs');
