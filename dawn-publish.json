@@ -2,5 +2,6 @@
   "host": "opent1.dawnstudio.app",
   "functions": [],
   "private": [],
-  "public": {}
+  "public": {},
+  "offline": true
 }

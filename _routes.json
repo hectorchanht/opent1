@@ -10,6 +10,7 @@
     "/alarm.json",
     "/dawn-chrome.json",
     "/favicon.svg",
-    "/og.png"
+    "/og.png",
+    "/sw.js"
   ]
 }
