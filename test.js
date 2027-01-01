@@ -1071,6 +1071,84 @@ if (daJs) {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
+// ==== coverage burn 2027-01-01: head metadata, install, theme, shared scripts (.planning/audits/coverage-2027-01-01.md) ====
+{
+  const head = html.slice(0, html.indexOf('</head>'));
+  const tags = (tag, doc = html) => [...doc.matchAll(new RegExp('<' + tag + '\\b([^>]*)>', 'g'))].map(m => Object.fromEntries([...m[1].matchAll(/([\w:-]+)="([^"]*)"/g)].map(a => [a[1], a[2]])));
+  const SITE = 'https://' + JSON.parse(fs.readFileSync(path.join(__dirname, 'dawn-publish.json'), 'utf8')).host + '/';
+
+  // --- share card and search metadata: exactly one of each, all naming this site ------------------
+  const metas = tags('meta', head), links = tags('link', head);
+  const meta = k => { const m = metas.filter(x => x.name === k || x.property === k); return m.length === 1 ? m[0].content : undefined; };
+  const link = rel => { const l = links.filter(x => x.rel === rel); return l.length === 1 ? l[0].href : undefined; };
+  ok(SITE === 'https://opent1.dawnstudio.app/' && link('canonical') === SITE && meta('og:url') === SITE, 'head: one canonical link and one og:url, both the published address');
+  ok(/^OpenT1\b/.test((/<title>([^<]*)<\/title>/.exec(head) || [])[1] || ''), 'head: the page title starts with the product name');
+  ok((meta('description') || '').length >= 20, 'head: one meta description with real text');
+  ['title', 'description', 'image'].forEach(k => ok(!!meta('og:' + k) && meta('og:' + k) === meta('twitter:' + k), 'head: og:' + k + ' is present and the twitter card says the same'));
+  ok(meta('og:image') === SITE + 'og.png' && meta('twitter:card') === 'summary_large_image' && !!meta('og:image:alt'), 'head: the share image is this site\'s og.png, shown large, with alt text');
+  ok(!metas.some(m => m.name === 'robots' && /noindex|none/.test(m.content)), 'head: the page may be indexed');
+
+  // --- install: the manifest and icons a phone uses to put the site on the home screen --------------
+  const png = f => { if (!fs.existsSync(path.join(__dirname, f))) return 'missing'; const b = fs.readFileSync(path.join(__dirname, f)); return b.toString('latin1', 1, 4) === 'PNG' ? b.readUInt32BE(16) + 'x' + b.readUInt32BE(20) : 'not a PNG'; };
+  ok(png('og.png') === meta('og:image:width') + 'x' + meta('og:image:height'), 'head: og.png has its declared size: ' + png('og.png'));
+  ok(link('manifest') === '/site.webmanifest' && link('apple-touch-icon') === '/apple-touch-icon.png' && png('apple-touch-icon.png') === '180x180', 'install: the page links the manifest and a 180x180 iOS icon');
+  const man = JSON.parse(fs.readFileSync(path.join(__dirname, 'site.webmanifest'), 'utf8'));
+  ok(man.name === 'OpenT1' && man.short_name === 'OpenT1' && man.id === '/' && man.start_url === '/' && man.scope === '/' && man.display === 'standalone', 'install: the manifest opens this site\'s front page as its own app');
+  man.icons.forEach(i => ok(i.type === 'image/png' && /^\/[\w-]+\.png$/.test(i.src) && png(i.src.slice(1)) === i.sizes, 'install: ' + i.src + ' exists at its declared size ' + i.sizes));
+  const plain = man.icons.filter(i => !i.purpose).map(i => i.sizes), mask = man.icons.filter(i => i.purpose === 'maskable');
+  ok(['192x192', '512x512'].every(s => plain.includes(s)) && mask.length === 1 && !man.icons.some(i => !i.purpose && i.src === mask[0].src), 'install: plain 192 and 512 icons, and a maskable one in a file of its own');
+
+  // --- theme: applied before the first paint, switched by the header button, remembered --------------
+  const css = /<style>([\s\S]*?)<\/style>/.exec(html)[1];
+  const vars = block => Object.fromEntries([...block.matchAll(/--([\w-]+):(#[0-9a-fA-F]{6})/g)].map(m => [m[1], m[2]]));
+  const dark = vars([...css.matchAll(/:root\{([^}]*)\}/g)].map(m => m[1]).join(';'));
+  const light = Object.assign({}, dark, vars((/\[data-theme="light"\]\{([^}]*)\}/.exec(css) || [])[1] || ''));
+  const themeTag = /<script data-dawn-theme="[^"]*">([\s\S]*?)<\/script>/.exec(head);
+  ok(!!themeTag && themeTag.index < head.indexOf('<style>'), 'theme: the script runs in the head, before the styles (no flash of the other theme)');
+  const open = (saved, blocked) => {
+    const store = saved ? { 'dawn-theme': saved } : {}, bar = { content: meta('theme-color') }, attrs = {};
+    let click;
+    const root = { style: {}, setAttribute(k, v) { attrs[k] = v; }, getAttribute: k => (k in attrs ? attrs[k] : null) };
+    const localStorage = { getItem(k) { if (blocked) throw new Error('blocked'); return k in store ? store[k] : null; }, setItem(k, v) { if (blocked) throw new Error('blocked'); store[k] = v; } };
+    const document = { documentElement: root, addEventListener(ev, fn) { if (ev === 'click') click = fn; }, querySelector: s => (/theme-color/.test(s) ? { setAttribute(k, v) { bar[k] = v; } } : null) };
+    const g = { document, localStorage }; g.window = g;
+    require('vm').runInNewContext(themeTag[1], g);
+    return { now: () => attrs['data-theme'] || 'unset', bar, store, root, press: hit => click({ target: { closest: s => (hit && s === '[data-theme-toggle]' ? {} : null) } }) };
+  };
+  if (themeTag) {
+    const p = open();
+    ok(p.now() === 'dark' && p.bar.content === dark.bg && p.root.style.colorScheme === 'dark', 'theme: a first visit is dark, browser bar included');
+    p.press(false);
+    ok(p.now() === 'dark', 'theme: a click elsewhere on the page does not switch it');
+    p.press(true);
+    ok(p.now() === 'light' && p.bar.content === light.bg && p.root.style.colorScheme === 'light' && p.store['dawn-theme'] === 'light', 'theme: the button switches to light, recolours the browser bar and saves the choice');
+    p.press(true);
+    ok(p.now() === 'dark' && p.bar.content === dark.bg && p.store['dawn-theme'] === 'dark', 'theme: pressed again, it goes back to dark');
+    const back = open('light');
+    ok(back.now() === 'light' && back.bar.content === light.bg, 'theme: a saved light choice is there on the next visit');
+    ok(open('purple').now() === 'dark', 'theme: an unknown saved value falls back to dark');
+    const shut = open(null, true); shut.press(true);
+    ok(shut.now() === 'light', 'theme: with storage blocked the button still works');
+  }
+  ok((html.match(/<button\b[^>]*\bdata-theme-toggle\b[^>]*aria-label="[^"]+"/g) || []).length === 1, 'theme: one switch on the page, with a name for screen readers');
+  ok(light.bg !== dark.bg && light.text !== dark.text, 'theme: light has colours of its own');
+
+  // Every text colour on both backgrounds, in both themes (WCAG 2.2 AA, 4.5:1). The older contrast checks read the dark theme only.
+  const lum = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((a, c, i) => a + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  [['dark', dark], ['light', light]].forEach(([name, t]) => ['text', 'muted', 'accent-text', 'ink-gold'].forEach(fg => ['bg', 'surface'].forEach(bg => {
+    const r = t[fg] && t[bg] ? ratio(t[fg], t[bg]) : 0;
+    ok(r >= 4.5, 'contrast, ' + name + ' theme: --' + fg + ' on --' + bg + ' >= 4.5:1 (got ' + r.toFixed(2) + ')');
+  })));
+
+  // --- shared Dawn scripts: each hook names something that is on the page ----------------------------
+  const scripts = tags('script').filter(s => s.src);
+  ok(scripts.every(s => s.src.startsWith('/') || s.src.startsWith('https://dawnstudio.app/lib/')), 'scripts: only this site and the shared Dawn library: ' + scripts.map(s => s.src).join(' '));
+  const lang = scripts.find(s => /\/dawn-lang\.js$/.test(s.src));
+  ok(!!lang && lang['data-langs'] === 'en,zh' && lang['data-click'] === '#langToggle' && (html.match(/<button\b[^>]*id="langToggle"/g) || []).length === 1, 'scripts: dawn-lang offers EN and 繁中 and presses the button that exists');
+  ok(head.includes('/dawn-lang.js') && !/<script\b[^>]*dawn-lang\.js[^>]*\s(async|defer)\b/.test(head), 'scripts: dawn-lang loads in the head and is not deferred (the page opens in the visitor\'s language)');
+}
+
 // --- the monitors themselves: a gate that no longer runs looks exactly like a green one ------------
 {
   const wf = f => fs.readFileSync(path.join(__dirname, '.github', 'workflows', f), 'utf8').replace(/^\s*#.*$/gm, '');
