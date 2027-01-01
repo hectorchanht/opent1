@@ -8,9 +8,14 @@
     "/404",
     "/alarm.js",
     "/alarm.json",
+    "/apple-touch-icon.png",
     "/dawn-chrome.json",
     "/favicon.svg",
+    "/icon-192.png",
+    "/icon-512-maskable.png",
+    "/icon-512.png",
     "/og.png",
+    "/site.webmanifest",
     "/sw.js"
   ]
 }
