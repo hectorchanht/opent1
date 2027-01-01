@@ -327,7 +327,7 @@ if (langJs) {
   const vm = require('vm');
   let click;
   const body = { classList: classList(['en']) };
-  vm.runInNewContext(langJs, { document: { body, getElementById: id => id === 'langToggle' ? { addEventListener(ev, fn) { if (ev === 'click') click = fn; } } : null } });
+  vm.runInNewContext(langJs, { document: { body, documentElement: {}, getElementById: id => id === 'langToggle' ? { addEventListener(ev, fn) { if (ev === 'click') click = fn; } } : null } });
   ok(/<body class="en">/.test(html), 'page starts in EN');
   click(); ok(String(body.classList) === 'zh', 'language toggle: EN → 繁中');
   click(); ok(String(body.classList) === 'en', 'language toggle: 繁中 → EN');
