@@ -143,6 +143,23 @@ ok(/id="alarmFeed"/.test(html) && /id="alarmFixtures"/.test(html), 'page has fee
 }
 ok(!/No trackers/.test(html) || !/posthog/i.test(html), 'no "No trackers" claim while analytics is on the page');
 
+// --- one release claim: badge, STATUS, roadmap and feed agree (2026-12-31) -----------------------
+// The page said "Founding" and "Alarm core v1 live" at once. The badge words are also what the
+// registry's shelf probe (dawn-studio shelf.py) reads as "building" (lower case, as written): change both together.
+{
+  const shown = html.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '');
+  const badge = (/<span class="badge">([\s\S]*?)<\/span><\/span>/.exec(shown) || [])[1] || '';
+  const status = (/<div class="status">([\s\S]*?)<\/div>/.exec(shown) || [])[1] || '';
+  const preparing = s => [/first release in preparation/.test(s), /首個版本準備中/.test(s)];
+  const b = preparing(badge), st = preparing(status);
+  ok(badge && status && new Set(b.concat(st)).size === 1, 'release: badge and STATUS make the same claim in EN and 繁中');
+  const saysLive = /\bv\d+(\.\d+)* (is )?live\b|— live\b|已上線/i.test(shown);
+  ok(b[0] !== saysLive, 'release: the page says "in preparation" or "live", never both and never neither');
+  ok(!/Founding — initialized|創建中/.test(shown), 'release: the old Founding banner is gone');
+  const feed = JSON.parse(fs.readFileSync(path.join(__dirname, 'alarm.json'), 'utf8'));
+  ok(b[0] || A.prepare(feed).fixtures.length > 0, 'release: no release is claimed while the feed holds no official fixture');
+}
+
 // ==== coverage burn 2026-12-07: paths that had no test ========================
 // Known bugs are recorded, not failed, so CI stays green until product code is fixed.
 const knownBugs = [];
