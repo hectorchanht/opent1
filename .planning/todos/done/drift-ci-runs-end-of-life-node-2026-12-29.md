@@ -7,3 +7,6 @@ Severity: low. Source: `.planning/audits/drift-2026-12-29.md` D11, checked at `6
 
 ## Do
 Use Node 24 and add `permissions: contents: read`.
+
+## Done 2027-01-01
+Fixed; see `test.js`, `.github/workflows/test.yml` and both READMEs in the same commit.

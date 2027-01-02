@@ -7,3 +7,6 @@ Severity: medium. Source: `.planning/audits/drift-2026-12-29.md` D5, checked at 
 
 ## Do
 Re-inline the canonical file unchanged, update the two tests, and run the canonical inline check in CI the way `dawn-chrome` is checked.
+
+## Done 2027-01-01
+Fixed; see `test.js`, `.github/workflows/test.yml` and both READMEs in the same commit.

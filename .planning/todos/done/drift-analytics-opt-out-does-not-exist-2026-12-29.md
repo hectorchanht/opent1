@@ -7,3 +7,6 @@ Severity: medium. Source: `.planning/audits/drift-2026-12-29.md` D6, checked at 
 
 ## Do
 Add the control. The footer is generated from `dawn-chrome.json`, so check whether the shared footer should carry it for every Dawn site.
+
+## Done 2027-01-01
+Fixed; see `test.js`, `.github/workflows/test.yml` and both READMEs in the same commit.

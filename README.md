@@ -9,7 +9,7 @@ OpenT1，即 T1 Alarm。網站：https://opent1.dawnstudio.app/
 - `index.html` — 頁面（EN / 繁中）。
 - `alarm.js` — Alarm 核心：讀取 `alarm.json`，篩選後 render。無須 build，亦無 dependency。
 - `alarm.json` — feed。`items`（新聞 / 里程碑）及 `fixtures`（賽事）。
-- `test.js` — `node test.js`。每次 deploy 之前必須通過（CI 於每次 push 執行）。
+- `test.js` — `node test.js`。每次 push 至 `main` 前須執行：push 即 deploy，CI 同時執行，紅燈不會攔截。經 board ship gate（agent-board 之 `tools/scope-gate/scope.js ship`）則會先跑，紅燈即拒絕。
 
 ## Tests 強制執行的規則
 - 只收 T1 及 Faker（`topic` 為 `t1` 或 `faker`）。
@@ -23,7 +23,7 @@ OpenT1，即 T1 Alarm。網站：https://opent1.dawnstudio.app/
 ## 新增 feed 內容
 Item：`{ "id", "topic": "t1"|"faker", "label", "date": "YYYY-MM-DD" or ISO time with zone, "title": { "en", "zh" }, "source": "https://..." }`
 Fixture：`{ "start": "2027-01-15T08:00:00Z", "opponent", "event", "source": "https://lolesports.com/...", "result": "2-1" (optional) }`
-其後執行 `node test.js`，再 commit、push、deploy。
+將 `updated` 設為核對來源當日，執行 `node test.js`，commit，push 至 `main`（即 deploy）。`updated` 逾七日，頁面會向訪客說明資料已舊。
 
 ## 論壇（應援區）
 OpenT1 不自設論壇。應援區是 OpenQ 上的 `opent1` 房間；OpenQ 是 Dawn 的共用論壇

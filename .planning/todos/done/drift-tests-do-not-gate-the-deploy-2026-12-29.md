@@ -7,3 +7,6 @@ Severity: medium. Source: `.planning/audits/drift-2026-12-29.md` D4, checked at 
 
 ## Do
 Either require the `test` check before `main` moves, or correct both READMEs to say a push to `main` deploys and tests must be run first.
+
+## Done 2027-01-01
+Fixed; see `test.js`, `.github/workflows/test.yml` and both READMEs in the same commit.

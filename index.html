@@ -64,6 +64,14 @@ span[data-en],span[data-zh]{display:none}body.en span[data-en]{display:inline}bo
 .cta:hover{filter:brightness(1.1)}
 .cta:focus-visible,.src:focus-visible{outline:2px solid var(--text);outline-offset:3px}
 .legend{color:var(--muted);font-size:14px}
+.stale{color:var(--text);font-size:14px}.stale:empty{display:none}
+.stats{font-size:14px;color:var(--muted)}.stats p{margin:0 0 4px}
+.switch{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0;border:0;background:none;color:var(--text);font:inherit;cursor:pointer}
+.switch i{position:relative;flex:none;width:40px;height:24px;border:1px solid var(--muted);border-radius:999px;transition:background-color .15s}
+.switch i::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:transform .15s}
+.switch[aria-checked="true"] i{background:var(--accent);border-color:var(--accent)}.switch[aria-checked="true"] i::after{transform:translateX(16px);background:var(--bg)}
+.switch:disabled{cursor:default}.switch:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:6px}
+@media (prefers-reduced-motion:reduce){.switch i,.switch i::after{transition:none}}
 </style>  <link rel="canonical" href="https://opent1.dawnstudio.app/">
 <!--dawn-chrome:style-->
 <style data-dawn-chrome="style" data-v="1">
@@ -112,6 +120,7 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
 <section class="alarm" id="alarm"><h2><span data-en>The Alarm</span><span data-zh>警報</span></h2>
 <p class="legend"><span data-en>Only T1 and Faker. Every line wears one truth label — </span><span data-zh>只有 T1 同 Faker。每一條都掛一個真偽標籤——</span><span class="chip lbl-official"><span data-en>Official</span><span data-zh>官方</span></span><span class="chip lbl-rumour"><span data-en>Rumour</span><span data-zh>傳聞</span></span><span class="chip lbl-unverified"><span data-en>Unverified</span><span data-zh>未證實</span></span><span data-en>— and "official" only appears when the source is T1 or Riot themselves.</span><span data-zh>——「官方」只會喺來源係 T1 或 Riot 本身先出現。</span></p>
 <p class="tz"><span data-en>Times shown in your timezone: </span><span data-zh>時間按你嘅時區顯示：</span><b id="alarmTz">—</b> · <span data-en>feed updated </span><span data-zh>資料更新於 </span><span id="alarmUpdated">2026-11-30</span></p>
+<p class="stale" id="alarmStale"></p>
 <h2><span data-en>Fixtures</span><span data-zh>賽程</span></h2>
 <div id="alarmFixtures"><p class="pending"><span data-en="">Fixtures — in preparation. Nothing is shown until an official schedule is loaded; we never guess.</span><span data-zh="">賽程 — 準備中。未有官方賽程之前一律唔顯示；我哋從不估。</span></p></div>
 <h2 style="margin-top:22px"><span data-en>Feed</span><span data-zh>動態</span></h2>
@@ -119,13 +128,15 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
 </section>
 <section id="forum"><h2><span data-en>The Forum (應援區)</span><span data-zh>論壇（應援區）</span></h2>
 <p data-en>Open now. The 應援區 is a room on OpenQ, Dawn's open forum: post in any language, upvote the best to the front, no app needed. Sign-in is optional and is your one Dawn account. Each fixture gets its own match-day thread when the schedule is loaded.</p><p data-zh>已開放。應援區係 OpenQ（Dawn 開放論壇）入面嘅一間 room：任何語言都可以發帖，投票將好帖頂上去，唔使裝 app。登入可有可無，用嘅係你一個 Dawn 帳戶。賽程載入之後，每場比賽都有自己嘅賽日討論串。</p>
-<p><a class="cta" id="forumLink" href="https://openq.dawnstudio.app/opent1" rel="noopener" target="_blank"><span data-en>Enter the 應援區</span><span data-zh>入去應援區</span></a></p>
+<p><a class="cta" id="forumLink" data-cta="forum" href="https://openq.dawnstudio.app/opent1" rel="noopener" target="_blank"><span data-en>Enter the 應援區</span><span data-zh>入去應援區</span></a></p>
 <p class="legend" data-en>Forum posts are fans talking — never official news. Truth labels (Official / Rumour / Unverified) belong to the Alarm only; check the Alarm before you believe a post. OpenQ's rules apply in the room.</p><p class="legend" data-zh>論壇帖文係粉絲傾偈——永遠唔係官方消息。真偽標籤（官方／傳聞／未證實）只屬於警報；信一個帖之前，先睇警報。Room 內適用 OpenQ 嘅規則。</p></section>
 <section><h2>END GOAL</h2><p data-en>Dawn's flagship fan product: the best T1 alarm and the best fan forum in it — many people will love it. Go OpenT1, support T1.</p><p data-zh>Dawn 嘅旗艦粉絲產品：最好嘅 T1 警報，入面有最好嘅粉絲論壇——好多人會鍾意。Go OpenT1，支持 T1。</p></section>
 <section><h2><span data-en>Roadmap</span><span data-zh>路線圖</span></h2>
 <p data-en>1. Alarm core (labelled feed, your-timezone fixtures) — built. 2. Forum (應援區) on OpenQ — room open; match-day threads follow the fixtures. 3. Official news and fixture sources wired in — next; this makes the first release. 4. Korean alongside EN/繁中.</p><p data-zh>1. 警報核心（標籤動態、按你時區嘅賽程）— 已建成。2. 論壇（應援區）設於 OpenQ — room 已開放；有賽程之後先有賽日討論串。3. 接入官方消息同賽程來源 — 下一步；完成即係首個版本。4. 韓文，同英文／繁中並列。</p></section>
 <section><div class="status"><h2><span data-en>Status</span><span data-zh>狀態</span></h2>
 <p data-en>Building — first release in preparation. You can read past Faker milestones in the feed, added by hand, and use the forum room (應援區) on OpenQ. No official news or fixture source is connected yet, so the Alarm does not report anything new.</p><p data-zh>建造中 — 首個版本準備中。而家可以睇人手加入嘅 Faker 過往里程碑，亦可以用 OpenQ 上嘅論壇 room（應援區）。未接入官方消息或賽程來源，所以警報暫時唔會報新消息。</p></div></section>
+<section class="stats"><p><span data-en>This page counts visits and errors with anonymous statistics (PostHog): a random ID, no cookies, no IP address kept. A browser that sends Do Not Track is not counted.</span><span data-zh>此頁以匿名統計（PostHog）計算瀏覽次數及錯誤：只用隨機 ID，不用 cookie，不保存 IP 位址。瀏覽器已開啟 Do Not Track 者，一概不計。</span></p>
+<button class="switch" id="statsSwitch" type="button" role="switch" aria-checked="true"><i aria-hidden="true"></i><span data-en>Anonymous statistics</span><span data-zh>匿名統計</span></button></section>
 </main>
 <!--dawn-chrome:footer-->
 <footer class="dawn-footer" data-dawn-chrome="footer" style="--dawn-accent:var(--ink-red);--dawn-max:840px">
@@ -138,12 +149,12 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
 <!--/dawn-chrome:footer-->
 <script src="/alarm.js" defer></script>
 <script>var b=document.getElementById('langToggle');b.addEventListener('click',function(){document.body.classList.toggle('zh');document.documentElement.lang=document.body.classList.toggle('en')?'en':'zh-Hant';});</script>
-<!-- Dawn Analytics (PostHog, anonymous, opt-out in footer/settings) -->
+<!-- Dawn Analytics (PostHog, anonymous, opt-out: the switch at the foot of the page) -->
 <script>
 /* Dawn Game Analytics — shared fleet module (SINGLE SOURCE, do not fork per game).
  * Canonical source: github.com/hectorchanht/dawn-analytics browser/dawn-analytics.js
  * (inline THIS file byte-for-byte; `node scripts/check-inline.mjs <file>` proves a copy is current).
- * Standard: ~/workspace/dawn-game-analytics-standard.md (v1.1)
+ * Standard: ~/workspace/dawn-game-analytics-standard.md (v1.2)
  * Design: hand-rolled PostHog capture-API client. No autocapture, no session
  * recording, no person profiles, no cookies. Anonymous UUID only.
  * Pseudonymous guardrails (Hector 2026-11-20 ruling, v1.2.0), pinned by
@@ -160,11 +171,17 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
  * rejections each become ONE `error` event — error_kind, message, source
  * file, line, col, page path. No stack; quoted text, e-mail addresses, long
  * numbers and URL queries are stripped from the message; paths carry no
- * query or fragment. At most 5 per page load, the same error once. Pinned by
+ * query or fragment. At most errorLimit (5) per page load, the same error once. Pinned by
  * test/browser-errors.test.ts. Listeners are added, never assigned, so a
  * product's own window.onerror keeps working.
  * If PH_KEY is empty the module is a silent no-op (games must never break
  * because analytics is unconfigured or blocked).
+ *
+ * Options (v1.4.0, all optional; defaults in the frozen DA.DEFAULT_OPTIONS,
+ * which this module itself reads): key, host, flushIntervalMs, batchSize,
+ * errorLimit, errorMessageMaxLength, storagePrefix, plus game/type/version/
+ * errors. The privacy guardrail ($ip / $geoip_disable /
+ * $process_person_profile, no '$' caller props) is NOT an option.
  *
  * Usage per product (inline this file, then):
  *   DA.init({ game: 'nighthunt', version: 'nighthunt-v6-...' });
@@ -178,14 +195,24 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
 (function () {
   'use strict';
 
-  /* ===== CONFIG — the ONLY lines that change per rollout ===== */
+  /* ===== DEFAULTS — a product overrides any of these per call: DA.init({ key, host, ... }) ===== */
   var PH_KEY = 'phc_Dn2EebGR8eVrLKfQwArtfwxE4cUKQq2NPhwMRph4LqUf'; // PostHog project API key (public client key, phc_...). Empty = inert. Filled 2026-11-30 (Default project 657661, US cloud).
-  var PH_HOST = 'https://us.i.posthog.com'; // Confirm region at key pickup: US cloud = us.i.posthog.com, EU cloud = eu.i.posthog.com.
-  /* ============================================================ */
+  var PH_HOST = 'https://us.i.posthog.com'; // US cloud = us.i.posthog.com, EU cloud = eu.i.posthog.com.
 
-  var LS_ANON = 'dawn-anon-id';
-  var LS_OFF = 'dawn-analytics-off';
-  var LS_LAST = 'dawn-last-visit';
+  var DEFAULT_OPTIONS = Object.freeze({
+    key: PH_KEY,               // PostHog public client key; '' = inert
+    host: PH_HOST,             // ingest host; events POST to <host>/batch/
+    game: '',                  // product slug (fleet-wide `game` property)
+    type: 'game',              // 'game' | 'app' | 'site' -> product_type
+    version: '',               // build tag -> game_version
+    errors: true,              // client error capture
+    flushIntervalMs: 5000,     // queue flush timer, ms
+    batchSize: 10,             // queue length that flushes at once
+    errorLimit: 5,             // error events per page load
+    errorMessageMaxLength: 200, // error message chars kept after scrubbing
+    storagePrefix: 'dawn'      // localStorage keys: <prefix>-anon-id, <prefix>-analytics-off, <prefix>-last-visit
+  });
+  /* ============================================================ */
 
   var state = {
     inited: false,
@@ -195,15 +222,33 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
     version: '',
     sessionId: '',
     startedAt: 0,
+    runStartedAt: 0,
     anonId: '',
     isReturning: false,
     queue: [],
     timer: null,
     errorsSent: 0,
-    errorSeen: {}
+    errorSeen: {},
+    key: DEFAULT_OPTIONS.key,
+    host: DEFAULT_OPTIONS.host,
+    flushIntervalMs: DEFAULT_OPTIONS.flushIntervalMs,
+    batchSize: DEFAULT_OPTIONS.batchSize,
+    errorLimit: DEFAULT_OPTIONS.errorLimit,
+    errorMessageMaxLength: DEFAULT_OPTIONS.errorMessageMaxLength,
+    storagePrefix: DEFAULT_OPTIONS.storagePrefix
   };
 
-  var MAX_ERRORS = 5; // error events per page load
+  // localStorage keys, from the storage prefix.
+  function lsAnon() { return state.storagePrefix + '-anon-id'; }
+  function lsOff() { return state.storagePrefix + '-analytics-off'; }
+  function lsLast() { return state.storagePrefix + '-last-visit'; }
+
+  // A caller value of the right kind wins; anything else keeps the default
+  // (a bad option must never break the product).
+  function pickStr(v, d) { return typeof v === 'string' ? v : d; }
+  function pickInt(v, d, min) {
+    return typeof v === 'number' && isFinite(v) && v >= min ? Math.floor(v) : d;
+  }
 
   function lsGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) {} }
@@ -218,7 +263,7 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
   }
 
   function optedOut() {
-    if (lsGet(LS_OFF) === '1') return true;
+    if (lsGet(lsOff()) === '1') return true;
     try { if (navigator.doNotTrack === '1' || window.doNotTrack === '1') return true; } catch (e) {}
     return false;
   }
@@ -247,7 +292,7 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
       is_returning: state.isReturning,
       platform: platform(),
       $lib: 'dawn-analytics',
-      $lib_version: '1.3.0',
+      $lib_version: '1.5.0',
       // Guardrails — see header. A non-empty $ip is kept by PostHog ingestion
       // instead of the request IP (null/'' would be overwritten).
       $ip: '0.0.0.0',
@@ -268,7 +313,7 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
   function send(events) {
     if (!events.length) return;
     var payload = JSON.stringify({
-      api_key: PH_KEY,
+      api_key: state.key,
       batch: events.map(function (e) {
         return {
           event: e.event,
@@ -278,7 +323,7 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
         };
       })
     });
-    var url = PH_HOST + '/batch/';
+    var url = state.host.replace(/\/+$/, '') + '/batch/';
     try {
       if (navigator.sendBeacon) {
         var blob = new Blob([payload], { type: 'application/json' });
@@ -302,8 +347,17 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
     if (optedOut()) { state.enabled = false; return; }
     if (!state.enabled) return;
     var p = mergeProps(baseProps(), props);
+    // v1.5.0: run_end needs duration_s (standard v1.2 §4, coarse bucket).
+    // The module times runs so no call site has to: from the last run_start,
+    // else from session start. A call site's own duration_s is kept.
+    var now = Date.now();
+    if (event === 'run_start') state.runStartedAt = now;
+    if (event === 'run_end' && !('duration_s' in p)) {
+      p.duration_s = bucket(Math.round((now - (state.runStartedAt || state.startedAt)) / 1000));
+      state.runStartedAt = 0;
+    }
     state.queue.push({ event: event, properties: p, timestamp: new Date().toISOString() });
-    if (state.queue.length >= 10) flush();
+    if (state.queue.length >= state.batchSize) flush();
   }
 
   // ---- client error capture (v1.3.0) ----
@@ -317,7 +371,7 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
       .replace(/[^\s@"'`]+@[^\s@"'`]+\.[a-z]{2,}/gi, '[email]')
       .replace(/(https?:\/\/[^\s?#"'`]*)[?#][^\s"'`]*/gi, '$1')
       .replace(/\d{5,}/g, '#')
-      .slice(0, 200);
+      .slice(0, state.errorMessageMaxLength);
   }
 
   // Same-origin file → its path; another origin → origin + path. Never a
@@ -339,7 +393,7 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
   }
 
   function captureError(kind, message, source, line, col) {
-    if (state.errorsSent >= MAX_ERRORS) return;
+    if (state.errorsSent >= state.errorLimit) return;
     var msg = scrub(message);
     var src = where(source);
     var key = kind + '|' + msg + '|' + src + '|' + line;
@@ -379,20 +433,28 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
     if (state.inited) return;
     state.inited = true;
     opts = opts || {};
-    state.game = opts.game || '';
-    state.type = opts.type || 'game';
-    state.version = opts.version || '';
-    if (!PH_KEY) return; // inert until key is configured
+    var D = DEFAULT_OPTIONS;
+    state.game = opts.game || D.game;
+    state.type = opts.type || D.type;
+    state.version = opts.version || D.version;
+    state.key = pickStr(opts.key, D.key);
+    state.host = pickStr(opts.host, '') || D.host;
+    state.flushIntervalMs = pickInt(opts.flushIntervalMs, D.flushIntervalMs, 1);
+    state.batchSize = pickInt(opts.batchSize, D.batchSize, 1);
+    state.errorLimit = pickInt(opts.errorLimit, D.errorLimit, 0);
+    state.errorMessageMaxLength = pickInt(opts.errorMessageMaxLength, D.errorMessageMaxLength, 1);
+    state.storagePrefix = pickStr(opts.storagePrefix, '') || D.storagePrefix;
+    if (!state.key) return; // inert until key is configured
     if (optedOut()) return;
 
-    var prev = lsGet(LS_ANON);
+    var prev = lsGet(lsAnon());
     state.isReturning = !!prev;
     state.anonId = prev || uuid();
-    if (!prev) lsSet(LS_ANON, state.anonId);
+    if (!prev) lsSet(lsAnon(), state.anonId);
 
-    var last = parseInt(lsGet(LS_LAST) || '0', 10);
+    var last = parseInt(lsGet(lsLast()) || '0', 10);
     var now = Date.now();
-    lsSet(LS_LAST, String(now));
+    lsSet(lsLast(), String(now));
 
     state.sessionId = uuid();
     state.startedAt = now;
@@ -404,9 +466,9 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
       track('return_visit', { days_since_last: days });
     }
 
-    state.timer = setInterval(flush, 5000);
+    state.timer = setInterval(flush, state.flushIntervalMs);
 
-    if (opts.errors !== false) {
+    if ((typeof opts.errors === 'boolean' ? opts.errors : D.errors) !== false) {
       window.addEventListener('error', onError);
       window.addEventListener('unhandledrejection', onRejection);
     }
@@ -415,7 +477,9 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
       if (!state.enabled) return;
       var dur = Math.round((Date.now() - state.startedAt) / 1000);
       var p = baseProps();
-      p.duration_bucket = bucket(dur);
+      // v1.5.0: the standard (v1.2 §4) names this duration_s, sent as the
+      // coarse bucket; v1.4.0 and earlier sent an undeclared duration_bucket.
+      p.duration_s = bucket(dur);
       state.queue.push({ event: 'session_end', properties: p, timestamp: new Date().toISOString() });
       // v1.2.0: flush BEFORE disabling — v1.1.0 disabled first, so flush()
       // returned early and session_end (plus anything queued) was never sent.
@@ -433,11 +497,11 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
       track('analytics_optout', {}); // last event before shutdown, if enabled
       flush();
       state.enabled = false;
-      lsSet(LS_OFF, '1');
-      lsDel(LS_ANON);
+      lsSet(lsOff(), '1');
+      lsDel(lsAnon());
       if (state.timer) clearInterval(state.timer);
     } else {
-      lsDel(LS_OFF);
+      lsDel(lsOff());
       // Takes effect next session start (init already ran); flag for games to re-init on reload.
     }
   }
@@ -448,9 +512,9 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
   // Returns the new ID, or '' when collection is off.
   function resetId() {
     flush();
-    if (!state.enabled) { lsDel(LS_ANON); return ''; }
+    if (!state.enabled) { lsDel(lsAnon()); return ''; }
     state.anonId = uuid();
-    lsSet(LS_ANON, state.anonId);
+    lsSet(lsAnon(), state.anonId);
     state.isReturning = false;
     state.sessionId = uuid();
     state.startedAt = Date.now();
@@ -463,6 +527,7 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
     setOptOut: setOptOut,
     resetId: resetId,
     flush: flush,
+    DEFAULT_OPTIONS: DEFAULT_OPTIONS,
     _state: state // exposed for probes/tests only
   };
 })();
@@ -492,5 +557,17 @@ footer.dawn-footer[data-dawn-chrome]{margin-top:48px;padding-top:26px;padding-bo
 })();
 </script>
 
+<script>
+// The statistics switch: DA.setOptOut is the shared module's own opt-out. Do Not Track always wins.
+(function () {
+  var b = document.getElementById('statsSwitch'), off = false;
+  var dnt = navigator.doNotTrack === '1' || window.doNotTrack === '1';
+  try { off = localStorage.getItem('dawn-analytics-off') === '1'; } catch (e) {}
+  function draw() { b.setAttribute('aria-checked', String(!off && !dnt)); }
+  b.disabled = dnt;
+  b.addEventListener('click', function () { off = !off; window.DA.setOptOut(off); draw(); });
+  draw();
+})();
+</script>
 <script src="https://dawnstudio.app/lib/dawn-offline/v1/dawn-offline.js" defer></script>
 </body></html>

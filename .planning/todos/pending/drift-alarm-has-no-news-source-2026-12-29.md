@@ -7,3 +7,6 @@ Severity: high. Source: `.planning/audits/drift-2026-12-29.md` D3, checked at `6
 
 ## Do
 Wire an official source (already roadmap item 3), or say on the page that the feed is updated by hand. Add a check that goes red when `updated` is older than an agreed number of days.
+
+## Progress 2027-01-01
+The page now says how old the feed is once `updated` is more than 7 days back, and an empty old feed is no longer called silence (`alarm.js`, `staleText`). Still open: an official source that feeds `alarm.json` by itself.

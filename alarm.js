@@ -7,6 +7,7 @@
  *  - Fixtures are never invented: a fixture without an official source is dropped,
  *    and with no fixtures the section says "in preparation".
  *  - Times are shown in the fan's own timezone.
+ *  - An old feed never passes for a quiet one: past STALE_DAYS the page says how old it is.
  * Plain script, no build, no dependencies. Exposes window.OpenT1Alarm and module.exports for tests.
  */
 (function (root) {
@@ -94,6 +95,24 @@
     return p;
   }
 
+  // People add the news by hand, so an old feed means nobody looked, not that nothing happened.
+  var STALE_DAYS = 7;
+  function feedAgeDays(updated, now) {
+    return validDate(updated) ? Math.max(0, Math.floor((now - Date.parse(updated)) / 86400000)) : null;
+  }
+  function isStale(updated, now) {
+    var age = feedAgeDays(updated, now);
+    return age === null || age > STALE_DAYS;
+  }
+  // The warning in both languages, or null while the feed is fresh.
+  function staleText(updated, now) {
+    if (!isStale(updated, now)) return null;
+    var age = feedAgeDays(updated, now);
+    return age === null
+      ? { en: 'We do not know when this feed was last checked, so newer news may be missing.', zh: '未能確定資料最後於何時核對，或有較新消息未收錄。' }
+      : { en: 'Last checked ' + age + ' days ago. News is added by hand, so newer news may be missing.', zh: '最後核對於 ' + age + ' 日前。消息由人手加入，或有較新消息未收錄。' };
+  }
+
   // Format an absolute time in a given IANA timezone (default: the viewer's own).
   function formatLocal(iso, lang, tz) {
     var d = new Date(iso);
@@ -141,7 +160,7 @@
     return a;
   }
 
-  function renderInto(doc, feedEl, fixEl, data, tz) {
+  function renderInto(doc, feedEl, fixEl, data, tz, now) {
     var v = prepare(data);
     feedEl.textContent = '';
     fixEl.textContent = '';
@@ -170,6 +189,12 @@
     }
 
     if (!v.items.length) {
+      if (isStale(data && data.updated, now == null ? Date.now() : now)) {
+        feedEl.appendChild(bi(doc, 'p', 'pending',
+          'No news in the feed. It has not been checked lately, so this does not mean nothing happened.',
+          '暫無消息。資料近日未經核對，不代表沒有新消息。'));
+        return v;
+      }
       feedEl.appendChild(bi(doc, 'p', 'pending',
         'Silence — nothing new from T1. That is the product working.',
         '靜默 — T1 暫時冇新嘢。靜默就係產品運作緊。'));
@@ -197,7 +222,7 @@
   var api = {
     LABELS: LABELS, OFFICIAL_HOSTS: OFFICIAL_HOSTS, isOfficialSource: isOfficialSource,
     itemProblems: itemProblems, fixtureProblems: fixtureProblems, validDate: validDate,
-    formatLocal: formatLocal, prepare: prepare, renderInto: renderInto, viewerZone: viewerZone,
+    formatLocal: formatLocal, STALE_DAYS: STALE_DAYS, isStale: isStale, staleText: staleText, prepare: prepare, renderInto: renderInto, viewerZone: viewerZone,
     FORUM_ORIGIN: FORUM_ORIGIN, FORUM_ROOM: FORUM_ROOM, forumUrl: forumUrl, matchRoom: matchRoom
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -217,6 +242,11 @@
         renderInto(document, feedEl, fixEl, data);
         var up = document.getElementById('alarmUpdated');
         if (up && validDate(data.updated)) up.textContent = data.updated;
+        var old = document.getElementById('alarmStale'), warn = staleText(data.updated, Date.now());
+        if (old) {
+          old.textContent = '';
+          if (warn) old.appendChild(bi(document, 'span', null, warn.en, warn.zh));
+        }
         document.body.setAttribute('data-alarm', 'ready');
       }).catch(function () {
         feedEl.textContent = '';

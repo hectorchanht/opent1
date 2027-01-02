@@ -24,6 +24,7 @@ function node(tag) {
 const doc = { createElement: node, createTextNode: t => ({ textContent: t, children: [] }) };
 function all(n, pred, out = []) { if (pred(n)) out.push(n); (n.children || []).forEach(c => all(c, pred, out)); return out; }
 
+const today = new Date().toISOString().slice(0, 10); // a feed checked today is fresh
 const good = { topic: 't1', label: 'official', date: '2026-01-10', title: { en: 'x', zh: '乙' }, source: 'https://t1.gg/news/1' };
 
 // --- truth labels -------------------------------------------------------------
@@ -65,7 +66,7 @@ ok(A.itemProblems(Object.assign({}, good, { title: { en: 'x' } })).length > 0, '
 // --- fixtures: never invented -------------------------------------------------
 {
   const feed = node('div'), fix = node('div');
-  A.renderInto(doc, feed, fix, { items: [], fixtures: [] }, 'UTC');
+  A.renderInto(doc, feed, fix, { updated: today, items: [], fixtures: [] }, 'UTC');
   ok(/準備中/.test(fix.textContent) && /in preparation/.test(fix.textContent), 'no fixtures → says 準備中 / in preparation');
   ok(/靜默/.test(feed.textContent), 'no items → silence message');
 }
@@ -259,10 +260,25 @@ ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(src), 'alarm.j
   ok(up && up[1] === data.updated, 'static "feed updated" date equals alarm.json updated');
 }
 
+// --- feed age: an old feed never passes for a quiet one -------------------------
+if (!A.staleText) ok(false, 'alarm.js says how old the feed is');
+else {
+  const day = 86400000, t0 = Date.parse('2026-12-01');
+  ok(!A.isStale('2026-12-01', t0 + 7 * day) && A.isStale('2026-12-01', t0 + 8 * day), 'feed is old after 7 days, not before');
+  ok(A.isStale(undefined, t0) && A.isStale('yesterday', t0), 'a feed with no valid date counts as old');
+  ok(!A.isStale('2026-12-01', t0 - day), 'a device clock behind the feed is not a warning');
+  ok(A.staleText('2026-12-01', t0) === null, 'fresh feed: no warning');
+  const w = A.staleText('2026-12-01', t0 + 32 * day);
+  ok(/32 days ago/.test(w.en) && /32 日前/.test(w.zh), 'old feed: the warning says how old, in both languages');
+  const empty = now => { const f = node('div'); A.renderInto(doc, f, node('div'), { updated: '2026-12-01', items: [] }, 'UTC', now); return f.textContent; };
+  ok(/product working/.test(empty(t0 + day)), 'empty fresh feed: silence');
+  ok(!/product working/.test(empty(t0 + 30 * day)) && /does not mean nothing happened/.test(empty(t0 + 30 * day)) && /不代表/.test(empty(t0 + 30 * day)), 'empty old feed: never called silence');
+  ok(/id="alarmStale"/.test(html), 'page has the place for the feed-age warning');
+}
 // --- browser boot (fetch → render / fail closed) -------------------------------
 function bootPage(fetchImpl) {
   const vm = require('vm');
-  const els = { alarmFeed: node('div'), alarmFixtures: node('div'), alarmTz: node('b'), alarmUpdated: node('span') };
+  const els = { alarmFeed: node('div'), alarmFixtures: node('div'), alarmTz: node('b'), alarmUpdated: node('span'), alarmStale: node('p') };
   els.alarmFeed.appendChild(node('p')).textContent = 'STATIC';
   const body = node('body');
   const document = Object.assign({}, doc, { readyState: 'complete', body, getElementById: id => els[id] || null, addEventListener() {} });
@@ -273,6 +289,7 @@ const bootTests = [
   bootPage(() => Promise.resolve({ ok: true, json: () => Promise.resolve(data) })).then(({ els, body }) => {
     ok(body.attrs['data-alarm'] === 'ready', 'boot: good feed → data-alarm=ready');
     ok(els.alarmUpdated.textContent === data.updated, 'boot: updated date filled from feed');
+    ok(!!A.isStale && (els.alarmStale.textContent !== '') === A.isStale(data.updated, Date.now()), 'boot: the feed-age warning shows exactly when the shipped feed is old');
     ok(els.alarmTz.textContent.length > 0 && els.alarmTz.textContent !== '—', 'boot: viewer timezone shown');
     ok(!/STATIC/.test(els.alarmFeed.textContent) && /Faker/.test(els.alarmFeed.textContent), 'boot: static feed replaced by live render');
   }),
@@ -307,7 +324,7 @@ bootTests.push(
   bootPage(() => Promise.resolve({ ok: true, json: () => Promise.resolve(Object.assign({}, data, { updated: 'yesterday' })) })).then(({ els, body }) => {
     ok(body.attrs['data-alarm'] === 'ready' && els.alarmUpdated.textContent === '', 'boot: invalid "updated" is not written to the page');
   }),
-  bootPage(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [{ topic: 't1', label: 'official', date: '2026-01-10', title: { en: 'FAKE', zh: '假' }, source: 'https://leaks.example/' }] }) })).then(({ els }) => {
+  bootPage(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ updated: today, items: [{ topic: 't1', label: 'official', date: '2026-01-10', title: { en: 'FAKE', zh: '假' }, source: 'https://leaks.example/' }] }) })).then(({ els }) => {
     ok(!/FAKE/.test(els.alarmFeed.textContent) && /靜默/.test(els.alarmFeed.textContent), 'boot: live feed of only fake-official items shows silence, not the fake');
   })
 );
@@ -359,7 +376,7 @@ if (daJs) {
     });
     vm.runInContext(daJs, ctx);
     const events = () => sent.flatMap(s => s.body.batch.map(e => e.event));
-    return { sent, store, DA: g.DA, docHandlers, winHandlers, g, events };
+    return { sent, store, DA: g.DA, docHandlers, winHandlers, g, events, page: js => vm.runInContext(js, ctx) };
   };
   const anchor = href => ({ getAttribute: () => null, parentNode: null, closest: () => ({ href }) });
 
@@ -422,7 +439,26 @@ if (daJs) {
   }
   // The page promises an opt-out "in footer/settings" and the module says the toggle must call
   // DA.setOptOut. BUG: no control on the page calls it — the only ways out are DNT or devtools.
-  known(!/setOptOut\(/.test(html.replace(daJs, '')), 'page has an analytics opt-out control that calls DA.setOptOut');
+  // The statistics switch: says what it counts, stops it now and after a reload, and brings it back.
+  {
+    const swJs = inlineScripts.find(s => /statsSwitch/.test(s));
+    ok(!!swJs && (html.match(/<button[^>]*id="statsSwitch"[^>]*role="switch"/g) || []).length === 1, 'page has one statistics switch');
+    ok(/anonymous statistics \(PostHog\)/.test(html) && /匿名統計（PostHog）/.test(html), 'page says it collects anonymous statistics (EN + 繁中)');
+    const withSwitch = opts => {
+      const r = run(opts), sw = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(_, fn) { this.press = fn; } };
+      r.g.document.getElementById = id => (id === 'statsSwitch' ? sw : null);
+      r.page(swJs || '');
+      return Object.assign(r, { sw, on: () => sw.attrs['aria-checked'], press: () => sw.press && sw.press(), leave: () => r.winHandlers.pagehide && r.winHandlers.pagehide() });
+    };
+    const a = withSwitch(); const was = a.on(); a.press(); const n = a.sent.length; a.leave();
+    ok(was === 'true' && a.on() === 'false' && a.sent.length === n, 'statistics switch: off stops collection at once');
+    const b = withSwitch({ ls: a.store }); b.leave();
+    ok(b.on() === 'false' && b.sent.length === 0, 'statistics switch: still off, and nothing sent, after a reload');
+    b.press(); const c = withSwitch({ ls: b.store }); c.leave();
+    ok(b.on() === 'true' && c.events().join() === 'session_start,pageview,session_end', 'statistics switch: turned on again, the next visit counts');
+    const d = withSwitch({ dnt: '1' });
+    ok(d.on() === 'false' && d.sw.disabled === true, 'statistics switch: Do Not Track reads off and cannot be turned on');
+  }
 }
 
 // --- design lint T15 (text wall): the first screen leads with a TL;DR, both languages ------------
@@ -559,7 +595,7 @@ if (daJs) {
     ok(newId && newId !== oldId && r.store['dawn-anon-id'] === newId && ar.distinct_id === newId, 'analytics: resetId swaps in a fresh id used from then on');
     r.fire('pagehide');
     const end = r.evs().find(x => x.event === 'session_end');
-    ok(end && end.properties.duration_bucket === '<60', 'analytics: session_end carries a duration_bucket');
+    ok(end && end.properties.duration_s === '<60', 'analytics: session_end carries duration_s, as the standard names it');
     r.DA.setOptOut(true);
     ok(r.DA.resetId() === '' && !('dawn-anon-id' in r.store), 'analytics: resetId while opted out returns "" and stores no id');
   }
@@ -608,7 +644,7 @@ if (daJs) {
   A.renderInto(doc, f, x, feed, 'UTC');
   A.renderInto(doc, f, x, feed, 'UTC');
   ok(all(f, n => n.tag === 'li').length === 1 && all(x, n => n.tag === 'li').length === 1, 're-render does not duplicate items or fixtures');
-  A.renderInto(doc, f, x, {}, 'UTC');
+  A.renderInto(doc, f, x, { updated: today }, 'UTC');
   ok(all(f, n => n.tag === 'li').length === 0 && /靜默/.test(f.textContent) && /準備中/.test(x.textContent),
     're-render with an empty feed clears old items (no stale alarm left on screen)');
 }
@@ -619,7 +655,7 @@ ok(A.matchRoom({ start: '2027-01-16T01:00:00+09:00', opponent: 'GEN' }) === 'ope
 ok(A.matchRoom({ start: '2027-01-16T04:30:00Z', opponent: '젠지' }) === '', 'opponent with no Latin letters → no room (never "opent1-2027…-")');
 {
   const f = node('div'), x = node('div');
-  A.renderInto(doc, f, x, { fixtures: [{ start: '2027-01-16T04:30:00Z', opponent: '젠지', event: 'LCK', source: 'https://lolesports.com/s' }] }, 'UTC');
+  A.renderInto(doc, f, x, { updated: today, fixtures: [{ start: '2027-01-16T04:30:00Z', opponent: '젠지', event: 'LCK', source: 'https://lolesports.com/s' }] }, 'UTC');
   ok(all(x, n => n.tag === 'li').length === 1 && all(x, n => /thread/.test(n.className)).length === 0,
     'fixture with a non-Latin opponent is still shown, just without a match-thread link');
 }
@@ -761,7 +797,7 @@ if (daJs) {
     r.clock.now += sec * 1000;
     r.winH.pagehide();
     const end = r.events().find(e => e.event === 'session_end');
-    ok(end && end.properties.duration_bucket === want, 'analytics: ' + sec + 's session → bucket ' + want);
+    ok(end && end.properties.duration_s === want, 'analytics: ' + sec + 's session → bucket ' + want);
   });
   [[640, 'mobile'], [641, 'tablet'], [1024, 'tablet'], [1025, 'desktop']].forEach(([width, want]) => {
     const r = run({ width });
@@ -944,7 +980,7 @@ ok(A.viewerZone() === (Intl.DateTimeFormat().resolvedOptions().timeZone || ''), 
   });
   const bi = (en, zh) => '<span data-en="">' + en + '</span><span data-zh="">' + zh + '</span>';
   const f = node('div'), x = node('div');
-  A.renderInto(doc, f, x, { fixtures: [{ start: '2027-01-15T15:00:00Z', opponent: 'GEN', event: 'LCK Cup', source: 'https://lolesports.com/s', result: '2-1' }] }, 'Asia/Seoul');
+  A.renderInto(doc, f, x, { updated: today, fixtures: [{ start: '2027-01-15T15:00:00Z', opponent: 'GEN', event: 'LCK Cup', source: 'https://lolesports.com/s', result: '2-1' }] }, 'Asia/Seoul');
   ok(inside(x) === '<ul class="fixtures"><li class="fixture"><span class="fx-time">16 Jan 2027, 00:00 GMT+9</span><span class="fx-vs">T1 vs GEN · 2-1</span><span class="fx-event">LCK Cup</span>' +
     '<a class="src" href="https://lolesports.com/s" rel="noopener" target="_blank">lolesports.com</a>' +
     '<a class="src thread" href="https://openq.dawnstudio.app/opent1-20270115-gen" rel="noopener" target="_blank">' + bi('Match thread', '賽日討論') + '</a></li></ul>',
@@ -977,8 +1013,7 @@ ok(A.viewerZone() === (Intl.DateTimeFormat().resolvedOptions().timeZone || ''), 
   known(all(x, n => n.className === 'fx-time').every(n => !/月/.test(n.textContent)), '繁中 mode shows fixture times in Chinese (page only ever renders the English form)');
   // BUG: same gap as the whitespace-only title: the row would read "T1 vs   ".
   known(A.fixtureProblems({ start: '2027-01-15T08:00:00Z', opponent: '  ', event: ' ', source: 'https://lolesports.com/s' }).length === 0, 'whitespace-only opponent / event is rejected');
-  // BUG: the click handler looks for [data-cta]; nothing on the page has it, so cta_click never fires.
-  known(!/\sdata-cta="/.test(markup), 'the forum button carries data-cta, so cta_click can be recorded');
+  ok(/id="forumLink" data-cta="forum"/.test(markup), 'the forum button carries data-cta, so cta_click can be recorded');
 }
 
 // --- the fan's own timezone, end to end: real process zone, real boot, no zone passed in -----

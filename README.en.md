@@ -9,7 +9,7 @@ A fan product; not affiliated with T1 Entertainment & Sports.
 - `index.html` — the page (EN / 繁中).
 - `alarm.js` — Alarm core: reads `alarm.json`, filters it, renders it. No build, no dependencies.
 - `alarm.json` — the feed. `items` (news / milestones) and `fixtures` (matches).
-- `test.js` — `node test.js`. Must pass before any deploy (CI runs it on every push).
+- `test.js` — `node test.js`. Run it before every push to `main`: the push is the deploy, and CI runs beside it, so a red run does not hold it back. The board's ship gate (`tools/scope-gate/scope.js ship` in agent-board) runs it first and refuses a red one.
 
 ## Rules the tests enforce
 - Only T1 and Faker (`topic` is `t1` or `faker`).
@@ -23,7 +23,7 @@ A fan product; not affiliated with T1 Entertainment & Sports.
 ## Adding to the feed
 Item: `{ "id", "topic": "t1"|"faker", "label", "date": "YYYY-MM-DD" or ISO time with zone, "title": { "en", "zh" }, "source": "https://..." }`
 Fixture: `{ "start": "2027-01-15T08:00:00Z", "opponent", "event", "source": "https://lolesports.com/...", "result": "2-1" (optional) }`
-Then `node test.js`, commit, push, deploy.
+Set `updated` to the day you checked the sources, then `node test.js`, commit, push to `main` (that deploys). Seven days after `updated` the page tells visitors the feed is old.
 
 ## Forum (應援區)
 OpenT1 runs no forum of its own. The 應援區 is the room `opent1` on OpenQ, Dawn's shared forum
