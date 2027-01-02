@@ -321,7 +321,7 @@ ok(!!langJs && !!daJs, 'page has the language toggle and analytics scripts');
 
 function classList(initial) {
   const set = new Set(initial);
-  return { toggle(c) { set.has(c) ? set.delete(c) : set.add(c); }, contains: c => set.has(c), toString: () => [...set].sort().join(' ') };
+  return { toggle(c) { set.has(c) ? set.delete(c) : set.add(c); return set.has(c); }, contains: c => set.has(c), toString: () => [...set].sort().join(' ') };
 }
 if (langJs) {
   const vm = require('vm');
@@ -382,12 +382,9 @@ if (daJs) {
     ok(out.length === 1 && out[0].properties.dest === 'lolesports.com', 'analytics: outbound click records host only; same-site link not counted');
     ok(!/schedule\?x=1/.test(JSON.stringify(r.sent)), 'analytics: outbound path/query never sent');
     // pagehide ends the session once.
-    // BUG: endSession() sets state.enabled = false *before* flush(), and flush() returns early when
-    // disabled — so session_end (and its duration_bucket) is queued but never sent. Session length is lost.
     r.winHandlers.pagehide(); r.winHandlers.pagehide();
     const ends = r.events().filter(e => e === 'session_end').length;
-    ok(ends <= 1, 'analytics: session_end never sent twice');
-    known(ends === 0, 'analytics: session_end is sent on pagehide (with duration_bucket)');
+    ok(ends === 1, 'analytics: session_end is sent on pagehide, once (got ' + ends + ')');
   }
   // Returning visitor.
   {
@@ -708,9 +705,9 @@ if (langJs) {
   const documentElement = { lang: 'en', setAttribute(k, v) { this[k] = v; } };
   require('vm').runInNewContext(langJs, { document: { documentElement, body: { classList: classList(['en']) },
     getElementById: () => ({ addEventListener(ev, fn) { if (ev === 'click') click = fn; } }) } });
-  click();
-  // BUG: <html lang> stays "en" in 繁中 mode: screen readers use the wrong voice, analytics always reports lang=en.
-  known(!/^zh/.test(documentElement.lang), 'language toggle updates <html lang> to zh');
+  // Fixed in eff9e0b. A hard check, not known(): known() never fails, so a fixed bug could come back with the suite green.
+  click(); ok(documentElement.lang === 'zh-Hant', 'language toggle: <html lang> is zh-Hant in 繁中 mode (screen reader voice): ' + documentElement.lang);
+  click(); ok(documentElement.lang === 'en', 'language toggle: <html lang> is en again back in EN: ' + documentElement.lang);
 }
 
 // --- analytics: transport fallback, ids, buckets, opt-out in another tab ---------------------
@@ -1057,6 +1054,21 @@ if (daJs) {
     g.DA.flush();
     ok(g.sent.length === 0 && g.timers.length === 0 && Object.keys(g.store).length === 0, 'analytics: with no key the module is inert (nothing sent, timed or stored)');
   }
+  {
+    const g = run({ store: { 'dawn-anon-id': 'old-id' } }); // the last-visit entry was lost
+    g.DA.flush();
+    ok(g.evs().every(e => e.event !== 'return_visit' && e.properties.is_returning === true), 'analytics: a known id with no last visit is returning, without an invented days_since_last');
+    g.document.documentElement.lang = 'zh-Hant';
+    g.DA.track('after-switch'); g.DA.flush();
+    const langs = g.evs().map(e => e.properties.lang);
+    ok(langs[0] === 'en' && langs.slice(-1)[0] === 'zh-Hant', 'analytics: events report the language on screen at that moment: ' + langs.join());
+    const before = g.sent.length;
+    g.winOn.error({}); g.winOn.error({ message: '' });
+    ok(g.sent.length === before, 'analytics errors: an event with no message and no error is not counted as a page error');
+    let threw = false;
+    try { g.docOn.click({ target: null }); g.docOn.click({ target: {} }); } catch (e) { threw = true; }
+    ok(!threw, 'analytics: a click whose target cannot look up links does not throw');
+  }
 }
 
 // --- scripts/dawn-chrome.mjs: what it fetches, default command, no litter ---------------------------
@@ -1147,6 +1159,24 @@ if (daJs) {
   const lang = scripts.find(s => /\/dawn-lang\.js$/.test(s.src));
   ok(!!lang && lang['data-langs'] === 'en,zh' && lang['data-click'] === '#langToggle' && (html.match(/<button\b[^>]*id="langToggle"/g) || []).length === 1, 'scripts: dawn-lang offers EN and 繁中 and presses the button that exists');
   ok(head.includes('/dawn-lang.js') && !/<script\b[^>]*dawn-lang\.js[^>]*\s(async|defer)\b/.test(head), 'scripts: dawn-lang loads in the head and is not deferred (the page opens in the visitor\'s language)');
+}
+
+// --- offline: the page installs the shared worker, and the worker is told to save this site --------------
+// What the shared worker then does is tested in dawn-studio; this is the wiring on this side.
+{
+  const LIB = 'https://dawnstudio.app/lib/dawn-offline/v1/', HOST = 'https://opent1.dawnstudio.app';
+  const srcs = [...html.matchAll(/<script\b[^>]*\ssrc="([^"]+)"/g)].map(m => m[1]);
+  ok(srcs.includes(LIB + 'dawn-offline.js'), 'offline: the page loads the shared script that installs the worker');
+  const self = {}, imported = [];
+  require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8'), { self, importScripts: u => imported.push([u, (self.DAWN_OFFLINE || []).length]) });
+  const saved = [...(self.DAWN_OFFLINE || [])];
+  ok(imported.length === 1 && imported[0][0] === LIB + 'dawn-offline-sw.js' && imported[0][1] === saved.length && saved.length > 0, 'offline: sw.js names its files first, then loads the shared worker');
+  const unsaved = ['/', '/alarm.json'].concat(srcs).filter(u => !saved.includes(u.replace(HOST, '')));
+  ok(unsaved.length === 0, 'offline: the page, its feed and every script it loads are saved on the device: ' + unsaved.join(' '));
+  // One file that answers 404 can make the whole install fail.
+  const allowed = JSON.parse(fs.readFileSync(path.join(__dirname, '_routes.json'), 'utf8')).exclude;
+  const dead = saved.filter(u => u.startsWith('/') && (!allowed.includes(u) || !fs.existsSync(path.join(__dirname, u === '/' ? 'index.html' : u))));
+  ok(dead.length === 0 && new Set(saved).size === saved.length, 'offline: every saved file exists, is published and is listed once: ' + dead.join(' '));
 }
 
 // --- the monitors themselves: a gate that no longer runs looks exactly like a green one ------------
