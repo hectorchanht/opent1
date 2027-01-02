@@ -24,7 +24,7 @@
   // Official social accounts (host + first path segment, lower case).
   var OFFICIAL_ACCOUNTS = ['x.com/t1lol', 'twitter.com/t1lol', 'x.com/faker', 'twitter.com/faker',
     'x.com/lck', 'twitter.com/lck', 'x.com/lolesports', 'twitter.com/lolesports',
-    'youtube.com/@t1lol', 'instagram.com/t1lol', 'instagram.com/faker'];
+    'youtube.com/@sktt1', 'youtube.com/@t1_faker', 'instagram.com/t1lol', 'instagram.com/faker'];
 
   var TOPICS = ['t1', 'faker'];
 
@@ -95,8 +95,9 @@
     return p;
   }
 
-  // People add the news by hand, so an old feed means nobody looked, not that nothing happened.
-  var STALE_DAYS = 7;
+  // scripts/feed.mjs moves `updated` only when it really read the official source, so an old feed means
+  // the source could not be read, not that nothing happened.
+  var STALE_DAYS = 2;
   function feedAgeDays(updated, now) {
     return validDate(updated) ? Math.max(0, Math.floor((now - Date.parse(updated)) / 86400000)) : null;
   }
@@ -110,7 +111,7 @@
     var age = feedAgeDays(updated, now);
     return age === null
       ? { en: 'We do not know when this feed was last checked, so newer news may be missing.', zh: '未能確定資料最後於何時核對，或有較新消息未收錄。' }
-      : { en: 'Last checked ' + age + ' days ago. News is added by hand, so newer news may be missing.', zh: '最後核對於 ' + age + ' 日前。消息由人手加入，或有較新消息未收錄。' };
+      : { en: 'The official source was last read ' + age + ' days ago, so newer news may be missing.', zh: '最後讀取官方來源於 ' + age + ' 日前，或有較新消息未收錄。' };
   }
 
   // Format an absolute time in a given IANA timezone (default: the viewer's own).

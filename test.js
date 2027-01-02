@@ -264,7 +264,7 @@ ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(src), 'alarm.j
 if (!A.staleText) ok(false, 'alarm.js says how old the feed is');
 else {
   const day = 86400000, t0 = Date.parse('2026-12-01');
-  ok(!A.isStale('2026-12-01', t0 + 7 * day) && A.isStale('2026-12-01', t0 + 8 * day), 'feed is old after 7 days, not before');
+  ok(!A.isStale('2026-12-01', t0 + 2 * day) && A.isStale('2026-12-01', t0 + 3 * day), 'feed is old after 2 days, not before');
   ok(A.isStale(undefined, t0) && A.isStale('yesterday', t0), 'a feed with no valid date counts as old');
   ok(!A.isStale('2026-12-01', t0 - day), 'a device clock behind the feed is not a warning');
   ok(A.staleText('2026-12-01', t0) === null, 'fresh feed: no warning');
@@ -944,7 +944,7 @@ ok(A.viewerZone() === (Intl.DateTimeFormat().resolvedOptions().timeZone || ''), 
   const list = name => (new RegExp('var ' + name + ' = \\[([\\s\\S]*?)\\]').exec(src)[1].match(/'[^']+'/g) || []).map(s => s.slice(1, -1));
   const HOSTS = ['t1.gg', 'lolesports.com', 'leagueoflegends.com', 'riotgames.com'];
   const ACCOUNTS = ['x.com/t1lol', 'twitter.com/t1lol', 'x.com/faker', 'twitter.com/faker', 'x.com/lck', 'twitter.com/lck',
-    'x.com/lolesports', 'twitter.com/lolesports', 'youtube.com/@t1lol', 'instagram.com/t1lol', 'instagram.com/faker'];
+    'x.com/lolesports', 'twitter.com/lolesports', 'youtube.com/@sktt1', 'youtube.com/@t1_faker', 'instagram.com/t1lol', 'instagram.com/faker'];
   ok(list('OFFICIAL_HOSTS').join() === HOSTS.join() && list('OFFICIAL_ACCOUNTS').join() === ACCOUNTS.join(),
     'official allowlist is exactly the reviewed hosts and accounts (a change here must be deliberate)');
   HOSTS.concat(ACCOUNTS).forEach(h => ok(A.isOfficialSource('https://' + h) && A.isOfficialSource('https://www.' + h + '/p/1'), 'official source accepted: ' + h));
@@ -1214,6 +1214,65 @@ if (daJs) {
   ok(dead.length === 0 && new Set(saved).size === saved.length, 'offline: every saved file exists, is published and is listed once: ' + dead.join(' '));
 }
 
+// --- official feed: scripts/feed.mjs reads Riot's schedule page (a cut of the real page of 2027-01-02) ------
+{
+  const F = require('./scripts/feed.mjs');
+  const page = fs.readFileSync(path.join(__dirname, 'test-fixtures', 'lolesports-lck.html'), 'utf8');
+  const now = Date.parse('2027-01-02T07:00:00Z');
+  const hand = data.items.filter(i => /^worlds-/.test(i.id));
+  const old = { schema: 1, updated: '2026-11-30', fixtures: [], items: hand };
+  const read = F.readEvents(page), next = F.nextFeed(old, read, now);
+  const throws = (fn, re) => { try { fn(); } catch (e) { return re.test(e.message); } return false; };
+  const match = (id, start, state, them, us, they) => ({ id, startTime: start, state, blockName: 'Week 1', league: { name: 'LCK' }, tournament: { name: 'Split 1 2027' },
+    matchTeams: [{ teamId: '1', name: them, result: they || null }, { teamId: F.TEAM_ID, name: 'T1', result: us || null }] });
+
+  const got = next.items.filter(i => /^match-/.test(i.id));
+  ok(read.length > got.length && got.length === 6, 'feed: only the T1 matches of the page are taken: ' + got.length);
+  ok(got[0].title.en === 'T1 lost to BILIBILI GAMING 1–3 (Worlds 2026 · Semifinals).' && got[0].title.zh === 'T1 1–3 不敵 BILIBILI GAMING（Worlds 2026 · Semifinals）。' && got[0].date === '2026-11-08T22:00:00Z',
+    'feed: a result says who, the score from our side, and when: ' + got[0].title.en);
+  ok(got.every(i => i.label === 'official' && i.source === F.SOURCE) && A.isOfficialSource(F.SOURCE), 'feed: results are Official and link the page they were read from');
+  ok(next.updated === '2027-01-02' && hand.every(h => next.items.includes(h)), 'feed: updated is the day of the read, and entries added by hand stay');
+  ok(JSON.stringify(F.nextFeed(next, read, now)) === JSON.stringify(next), 'feed: a second run changes nothing');
+  ok(F.nextFeed(next, read.filter(e => e.state !== 'completed').concat(match('9', '2027-01-20T08:00:00Z', 'completed', 'GEN', { outcome: 'win', gameWins: 2 }, { outcome: 'loss', gameWins: 0 })), now)
+    .items.filter(i => /^match-/.test(i.id)).length === 7, 'feed: a result that left the page stays in the feed');
+
+  // fixtures
+  const soon = match('7', '2027-01-15T08:00:00Z', 'unstarted', 'Gen.G');
+  const fx = F.nextFeed(old, read.concat(soon, match('8', '2027-01-16T08:00:00Z', 'unstarted', 'TBD')), now);
+  ok(fx.fixtures.length === 1 && fx.fixtures[0].opponent === 'Gen.G' && fx.fixtures[0].event === 'LCK Split 1 2027 · Week 1' && A.prepare(fx).fixtures.length === 1, 'feed: a listed match is a fixture, one with no opponent yet is not');
+  ok(F.nextFeed(fx, read, now).fixtures.length === 0, 'feed: a fixture the source took back is removed');
+  const start = Date.parse(soon.startTime);
+  ok(F.nextFeed(fx, read, start + 3600000).fixtures.length === 1 && F.nextFeed(fx, read, start + 2 * 86400000).fixtures.length === 0, 'feed: a match being played stays for a day at most');
+  const over = F.nextFeed(fx, read.concat(match('7', soon.startTime, 'completed', 'Gen.G', { outcome: 'win', gameWins: 2 }, { outcome: 'loss', gameWins: 1 })), start + 7200000);
+  ok(over.fixtures.length === 0 && /^T1 beat Gen\.G 2–1/.test(over.items.find(i => i.id === 'match-7').title.en), 'feed: a finished fixture becomes a result');
+
+  // anything unclear is an error, never an empty feed
+  ok(throws(() => F.readEvents('<html><body>Just a moment...</body></html>'), /no LCK list/), 'feed: a page without the data is an error');
+  ok(throws(() => F.readEvents(page.replace('"eventState":["unstarted"]', '"eventState":["live"]')), /no LCK list of unstarted/), 'feed: a missing list of coming matches is an error, not "no fixtures"');
+  ok(throws(() => F.readEvents(page.replace('"dataState":"complete"', '"dataState":"partial"')), /incomplete/), 'feed: a half-loaded list is an error');
+  ok(throws(() => F.nextFeed(old, [match('9', soon.startTime, 'completed', 'GEN')], now), /no result/), 'feed: a finished match without a score is an error');
+  ok(throws(() => F.nextFeed(old, [match('9', 'soon', 'unstarted', 'GEN')], now), /start must be/), 'feed: every entry passes the truth-label rules of alarm.js before it is written');
+  ok(throws(() => F.prerender('<p>', next, now), /no place/), 'feed: a page without the mounts is an error');
+  ok(F.prerender(html, data, Date.parse(data.updated)) === html, 'feed: index.html is exactly what the job renders from alarm.json');
+  ok(F.prerender(html, Object.assign({}, data, { items: [Object.assign({}, good, { title: { en: '<b>$&', zh: '乙' } })] }), now).includes('&lt;b&gt;$&amp;'), 'feed: text from the source is escaped in the page');
+
+  // the command itself: red and no write when the source is down
+  const http = require('http'), { execFile } = require('child_process');
+  bootTests.push(new Promise(done => {
+    const day = d => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10);
+    const srv = http.createServer((q, r) => (q.url === '/down' ? r.writeHead(503).end() : r.end(JSON.stringify({ updated: day(q.url === '/old' ? 5 : 0) }))));
+    srv.listen(0, '127.0.0.1', async () => {
+      const at = 'http://127.0.0.1:' + srv.address().port;
+      const age = p => new Promise(res => execFile(process.execPath, ['scripts/feed.mjs', 'age', at + p], { cwd: __dirname }, e => res(e ? e.code : 0)));
+      const [fresh, stale] = await Promise.all([age('/fresh'), age('/old')]);
+      ok(fresh === 0 && stale === 1, 'feed: the age check is green on a fresh live feed and red on an old one: ' + fresh + ' ' + stale);
+      const down = await F.get(at + '/down', { tries: 2, wait: 1 }).then(() => '', e => e.message);
+      ok(/HTTP 503/.test(down), 'feed: a source that stays down is an error after the retries: ' + down);
+      srv.close(); done();
+    });
+  }));
+}
+
 // --- the monitors themselves: a gate that no longer runs looks exactly like a green one ------------
 {
   const wf = f => fs.readFileSync(path.join(__dirname, '.github', 'workflows', f), 'utf8').replace(/^\s*#.*$/gm, '');
@@ -1221,7 +1280,11 @@ if (daJs) {
   ok(/^on: \[push, pull_request\]$/m.test(t) && /run: node test\.js$/m.test(t) && /run: node scripts\/dawn-chrome\.mjs check$/m.test(t), 'CI: every push and PR runs test.js and the shared header/footer check');
   ok(/schedule:\s+- cron: '\d+ \d+ \* \* \*'/.test(s) && /run: python3 \.smoke\/check-site\.py$/m.test(s), 'CI: the live site is smoke-checked daily, repo and live');
   ok(/dawn-publish\.mjs" check \.$/m.test(p) && /dawn-publish\.mjs" live \. /.test(p), 'CI: the publish allowlist is checked in the repo and on the live site');
-  ok(![t, s, p].some(w => /continue-on-error|\|\| true/.test(w)), 'CI: no gate is allowed to fail quietly');
+  const f = wf('feed.yml');
+  ok(/schedule:\s+- cron: '\d+ \* \* \* \*'/.test(f) && /run: node scripts\/feed\.mjs$/m.test(f), 'CI: the official source is read every hour');
+  ok(f.indexOf('run: node test.js') > f.indexOf('run: node scripts/feed.mjs\n') && f.indexOf('run: node test.js') < f.indexOf('git push'), 'CI: a feed that fails the tests is never pushed');
+  ok(/run: node scripts\/feed\.mjs age https:\/\/opent1\.dawnstudio\.app\/alarm\.json$/m.test(s), 'CI: the age of the live feed is checked apart from the job that writes it');
+  ok(![t, s, p, f].some(w => /continue-on-error|\|\| true/.test(w)), 'CI: no gate is allowed to fail quietly');
 }
 
 Promise.all(bootTests).then(() => {

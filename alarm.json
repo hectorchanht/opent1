@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "updated": "2026-11-30",
-  "note": "Seed = Faker milestones from the public record only. Fixtures stay empty until an official schedule is loaded; never invent one.",
+  "updated": "2027-01-02",
+  "note": "Faker milestones are added by hand from the public record. Items with an id match-… and all fixtures are written by scripts/feed.mjs from Riot's schedule page; never invent one.",
   "fixtures": [],
   "items": [
     {
@@ -69,6 +69,72 @@
         "zh": "T1 奪得 2025 年英雄聯盟世界賽冠軍——Faker 第六個世界冠軍。"
       },
       "source": "https://lolesports.com/"
+    },
+    {
+      "id": "match-115660540726095121",
+      "topic": "t1",
+      "label": "official",
+      "date": "2026-11-08T22:00:00Z",
+      "title": {
+        "en": "T1 lost to BILIBILI GAMING 1–3 (Worlds 2026 · Semifinals).",
+        "zh": "T1 1–3 不敵 BILIBILI GAMING（Worlds 2026 · Semifinals）。"
+      },
+      "source": "https://lolesports.com/en-US/leagues/lck"
+    },
+    {
+      "id": "match-115660540726095103",
+      "topic": "t1",
+      "label": "official",
+      "date": "2026-11-06T22:00:00Z",
+      "title": {
+        "en": "T1 beat Karmine Corp 3–1 (Worlds 2026 · Quarterfinals).",
+        "zh": "T1 3–1 擊敗 Karmine Corp（Worlds 2026 · Quarterfinals）。"
+      },
+      "source": "https://lolesports.com/en-US/leagues/lck"
+    },
+    {
+      "id": "match-115660540726095061",
+      "topic": "t1",
+      "label": "official",
+      "date": "2026-10-28T20:00:00Z",
+      "title": {
+        "en": "T1 beat Movistar KOI 2–0 (Worlds 2026 · Swiss).",
+        "zh": "T1 2–0 擊敗 Movistar KOI（Worlds 2026 · Swiss）。"
+      },
+      "source": "https://lolesports.com/en-US/leagues/lck"
+    },
+    {
+      "id": "match-115660540726095049",
+      "topic": "t1",
+      "label": "official",
+      "date": "2026-10-26T17:00:00Z",
+      "title": {
+        "en": "T1 beat CTBC Flying Oyster 1–0 (Worlds 2026 · Swiss).",
+        "zh": "T1 1–0 擊敗 CTBC Flying Oyster（Worlds 2026 · Swiss）。"
+      },
+      "source": "https://lolesports.com/en-US/leagues/lck"
+    },
+    {
+      "id": "match-115660540726095027",
+      "topic": "t1",
+      "label": "official",
+      "date": "2026-10-24T23:00:00Z",
+      "title": {
+        "en": "T1 lost to Dplus KIA 0–1 (Worlds 2026 · Swiss).",
+        "zh": "T1 0–1 不敵 Dplus KIA（Worlds 2026 · Swiss）。"
+      },
+      "source": "https://lolesports.com/en-US/leagues/lck"
+    },
+    {
+      "id": "match-115660540726095015",
+      "topic": "t1",
+      "label": "official",
+      "date": "2026-10-23T23:00:00Z",
+      "title": {
+        "en": "T1 beat LOS 1–0 (Worlds 2026 · Swiss).",
+        "zh": "T1 1–0 擊敗 LOS（Worlds 2026 · Swiss）。"
+      },
+      "source": "https://lolesports.com/en-US/leagues/lck"
     }
   ]
 }

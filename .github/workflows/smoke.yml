@@ -22,3 +22,14 @@ jobs:
         run: sleep 90
       - name: check-site (repo tree + live)
         run: python3 .smoke/check-site.py
+  # Watches feed.yml from outside: a schedule that stopped running has no red run of its own.
+  feed-age:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The live feed was read from the official source in the last days
+        run: node scripts/feed.mjs age https://opent1.dawnstudio.app/alarm.json

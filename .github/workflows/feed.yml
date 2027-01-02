@@ -1,0 +1,35 @@
+# Official feed: reads T1's results and fixtures from Riot's schedule page and commits alarm.json + index.html.
+# The push is the deploy. Red = the source could not be read or changed shape (nothing was written), or a test failed.
+# A push made with this token starts no other workflow, so the tests run here, before the push.
+name: feed
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+  push:
+    paths: [scripts/feed.mjs, .github/workflows/feed.yml]
+permissions:
+  contents: write
+concurrency:
+  group: feed-${{ github.ref }}
+jobs:
+  feed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Read the official source
+        run: node scripts/feed.mjs
+      - name: The feed passes every rule of the page
+        run: node test.js
+      - name: Publish what changed
+        if: github.ref == 'refs/heads/main'
+        run: |
+          if git diff --quiet -- alarm.json index.html; then echo "nothing new"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "feed: official source read on $(date -u +%F)" -- alarm.json index.html
+          git pull --rebase origin main
+          git push origin HEAD:main
